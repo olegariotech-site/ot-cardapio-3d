@@ -20,7 +20,7 @@ export class SpatialSession {
     this.element.dispatchEvent(new CustomEvent('ot-ar-spatial',{detail:{state:this.state,locked:this.locked,anchor:this.anchorState,gestures:this.gestureSupport||'pending',mode:this.mode,factor:this.factor,tracking:this.poseOK?'pose-available':'pose-unavailable',...extra}}));
   }
   connect(renderer){
-    this.renderer=renderer;this.scene=renderer.presentedScene;this.epoch++;this.anchor=null;this.pendingAnchor=false;this.pendingLock=false;this.repositionNotice=false;this.samples=[];this.placed=false;this.locked=true;this.poseOK=false;this.recoveryFrames=0;this.lastTime=null;this.fpsFrames=0;this.fpsTime=null;this.lastPoseTime=null;
+    this.renderer=renderer;this.scene=renderer.presentedScene;this.epoch++;this.anchor=null;this.pendingAnchor=false;this.pendingLock=false;this.repositionNotice=false;this.samples=[];this.searchStarted=null;this.searchNotice=false;this.anchorMissingSince=null;this.placed=false;this.locked=true;this.poseOK=false;this.recoveryFrames=0;this.lastTime=null;this.fpsFrames=0;this.fpsTime=null;this.lastPoseTime=null;
     this.active=renderer.xrMode==='screen-space';
     this.gestureSupport=renderer.transientHitTestSource?'available':'pending';
     if(!this.active){this.state='unsupported-interaction';this.emit();return;}
@@ -34,7 +34,7 @@ export class SpatialSession {
   invalidateAnchor(){
     this.epoch++;this.pendingAnchor=false;
     try{this.anchor?.delete();}catch{/* Session may already have ended. */}
-    this.anchor=null;
+    this.anchor=null;this.anchorMissingSince=null;
   }
   disconnect(){
     if(!this.renderer)return;
@@ -55,36 +55,42 @@ export class SpatialSession {
     if(this.lastPoseTime!==null&&time-this.lastPoseTime>750&&this.placed)this.loseTracking('frame-gap');
     this.lastPoseTime=time;
     if(!valid){this.loseTracking(pose?'emulated-position':'viewer-pose-unavailable');return;}
-    if(!this.poseOK){this.poseOK=true;this.recoveryFrames=0;this.samples=[];this.emit({recovery:true});}
+    if(!this.poseOK){
+      this.poseOK=true;this.recoveryFrames=0;this.samples=[];
+      if(this.state==='lost'&&!this.placed)this.state='searching';
+      else if(this.state==='lost'&&this.placed&&!this.anchor){this.beginPlacement('tracking-recovered-new-hit');return;}
+      this.emit({recovery:true});
+    }
   }
   loseTracking(reason){
     if(!this.poseOK&&this.state==='lost')return;
-    this.poseOK=false;this.samples=[];this.recoveryFrames=0;this.scene.visible=false;this.clearGestures();
+    this.poseOK=false;this.samples=[];this.recoveryFrames=0;this.anchorMissingSince=null;this.scene.visible=false;this.clearGestures();
     this.locked=true;this.scene.canScale=false;if(this.anchor)this.anchorState='pose-unavailable';this.state='lost';this.emit({reason});
   }
   place(frame){
     if(!this.active||this.placed||!this.poseOK)return;
     const r=this.renderer,source=r.initialHitSource;
     if(!source)return;
-    let hit;
-    try{hit=frame.getHitTestResults(source).find(h=>{
-      const pose=h.getPose(this.refSpace);return pose&&!pose.emulatedPosition&&pose.transform.matrix[5]>.95;
-    });}catch(error){this.sourceError(error);return;}
-    if(!hit){this.samples=[];return;}
-    const pose=hit.getPose(this.refSpace),m=pose.transform.matrix;
-    const sample={x:m[12],y:m[13],z:m[14],time:this.lastPoseTime};
-    if(![sample.x,sample.y,sample.z].every(Number.isFinite)){this.samples=[];return;}
-    const previous=this.samples[0];
-    if(previous&&Math.hypot(sample.x-previous.x,sample.y-previous.y,sample.z-previous.z)>.015)this.samples=[];
-    this.samples.push(sample);if(this.samples.length>90)this.samples.shift();
-    if(this.samples.length<8||sample.time-this.samples[0].time<250)return;
+    // Placement must not depend on holding the camera within 1.5 cm for 250 ms.
+    // Accept the first real upward-facing hit, using the upstream normal threshold.
+    // Keep the physical scale, world coordinates and optional anchor policy.
+    let hit,sample;
+    try{
+      for(const candidate of frame.getHitTestResults(source)){
+        const pose=candidate.getPose(this.refSpace),m=pose?.transform?.matrix;
+        if(!pose||pose.emulatedPosition||!m||!(m[5]>.75))continue;
+        if(![m[12],m[13],m[14]].every(Number.isFinite))continue;
+        hit=candidate;sample={x:m[12],y:m[13],z:m[14]};break;
+      }
+    }catch(error){this.sourceError(error);return;}
+    if(!hit)return;
     // Use the actual horizontal hit in X, Y AND Z, never the initial 1 m preview.
     r.goalPosition.set(sample.x,sample.y,sample.z);this.scene.scenePivot.position.copy(r.goalPosition);
     r.goalScale=this.factor;this.scene.scenePivot.scale.setScalar(this.factor);
     r.placementComplete=true;this.clearGestures();this.scene.setShadowIntensity?.(.8);
-    source.cancel();r.initialHitSource=null;this.placed=true;this.locked=true;this.scene.visible=true;
-    this.state='locked';this.anchorState='pending';
-    this.requestAnchor(frame,hit);r.dispatchEvent({type:'status',status:'object-placed'});this.emit({placement:'stable-horizontal-hit',digitalScale:this.factor});
+    try{source.cancel();}catch{}r.initialHitSource=null;this.placed=true;this.locked=true;this.scene.visible=true;
+    this.state='locked';this.anchorState='pending';this.anchorMissingSince=null;
+    this.requestAnchor(frame,hit);r.dispatchEvent({type:'status',status:'object-placed'});this.emit({placement:'first-valid-horizontal-hit',digitalScale:this.factor});
   }
   requestAnchor(frame,hit=null){
     if(this.pendingAnchor)return;
@@ -99,22 +105,27 @@ export class SpatialSession {
     }catch(error){this.anchorFailed(error);return;}
     Promise.resolve(promise).then(anchor=>{
       if(token!==this.epoch||renderer!==this.renderer||!this.locked){try{anchor.delete();}catch{}return;}
-      this.pendingAnchor=false;this.anchor=anchor;this.anchorYawOffset=null;this.anchorState='created';this.emit();
+      this.pendingAnchor=false;this.anchor=anchor;this.anchorYawOffset=null;this.anchorState='created';this.anchorMissingSince=null;this.emit();
     },error=>{if(token===this.epoch&&renderer===this.renderer)this.anchorFailed(error);});
   }
   anchorFailed(error){this.pendingAnchor=false;this.anchorState='unavailable';this.emit({anchorError:String(error?.name||error?.message||'anchor-error').slice(0,80)});}
   update(frame,time){
     if(!this.active||!this.poseOK)return;
     const r=this.renderer;
+    if(!this.placed){
+      if(this.searchStarted===null)this.searchStarted=time;
+      if(!this.searchNotice&&time-this.searchStarted>=6000){this.searchNotice=true;this.emit({searchDelayed:true});}
+    }
     if(this.pendingLock&&this.placed){
       this.pendingLock=false;this.invalidateAnchor();this.locked=true;this.clearGestures();
       r.goalPosition.copy(this.scene.scenePivot.position);this.scene.canScale=false;this.state='locked';this.requestAnchor(frame);this.emit();
     }
     if(this.placed&&this.locked&&this.anchor){
-      let pose;try{pose=frame.getPose(this.anchor.anchorSpace,this.refSpace);}catch{this.loseAnchor('anchor-pose-error');return;}
-      if(!pose||pose.emulatedPosition){this.loseAnchor('anchor-pose-unavailable');return;}
+      let pose;try{pose=frame.getPose(this.anchor.anchorSpace,this.refSpace);}catch{this.handleMissingAnchor(time,'anchor-pose-error');return;}
+      if(!pose||pose.emulatedPosition){this.handleMissingAnchor(time,'anchor-pose-unavailable');return;}
       const m=pose.transform.matrix,yaw=Math.atan2(m[8],m[10]);
-      if(![m[12],m[13],m[14],yaw].every(Number.isFinite)){this.loseAnchor('anchor-pose-invalid');return;}
+      if(![m[12],m[13],m[14],yaw].every(Number.isFinite)){this.handleMissingAnchor(time,'anchor-pose-invalid');return;}
+      this.anchorMissingSince=null;
       if(this.anchorYawOffset===null)this.anchorYawOffset=r.goalYaw-yaw;
       // Apply the tracked world pose immediately; filtering it would add visible lag
       // against the camera's simultaneous world-origin correction.
@@ -153,11 +164,20 @@ export class SpatialSession {
     this.factor=1;this.renderer.goalScale=1;this.scene.scenePivot.scale.setScalar(1);this.emit({dimensionsRestored:true});return true;
   }
   sourceError(error){this.state='hit-test-unavailable';this.emit({reason:String(error?.name||'hit-test-error')});}
-  loseAnchor(reason){this.scene.visible=false;this.recoveryFrames=0;this.anchorState='pose-unavailable';if(this.state!=='anchor-lost'){this.state='anchor-lost';this.emit({reason});}}
+  handleMissingAnchor(time,reason){
+    // With a valid viewer pose, a temporarily missing optional anchor must not
+    // blank an already placed model. Keep the last world coordinate; never attach
+    // it to the camera or claim that native anchoring is still active.
+    if(this.anchorMissingSince===null){this.anchorMissingSince=time;this.anchorState='pose-unavailable';this.emit({reason});}
+    if(time-this.anchorMissingSince<1000)return;
+    const needsNewHit=!this.scene.visible||this.state==='lost';
+    this.invalidateAnchor();this.anchorState='unavailable';this.emit({reason,anchorFallback:true,needsReposition:needsNewHit});
+    if(needsNewHit)this.beginPlacement('anchor-recovery-new-hit');
+  }
   async beginPlacement(reason='user-reposition'){
     if(!this.active)return false;
-    const r=this.renderer;this.invalidateAnchor();this.pendingLock=false;this.repositionNotice=false;this.clearGestures();this.placed=false;this.samples=[];this.locked=true;this.scene.canScale=false;this.scene.visible=false;this.anchorState='not-requested';this.state='searching';
-    r.initialHitSource?.cancel();r.initialHitSource=null;const token=this.epoch;this.emit({reason});
+    const r=this.renderer;this.invalidateAnchor();this.pendingLock=false;this.repositionNotice=false;this.clearGestures();this.placed=false;this.samples=[];this.searchStarted=null;this.searchNotice=false;this.locked=true;this.scene.canScale=false;this.scene.visible=false;this.anchorState='not-requested';this.state='searching';
+    try{r.initialHitSource?.cancel();}catch{}r.initialHitSource=null;r.placementComplete=false;const token=this.epoch;this.emit({reason});
     try{
       const space=await r.currentSession.requestReferenceSpace('viewer');
       if(token!==this.epoch||r!==this.renderer)return false;
