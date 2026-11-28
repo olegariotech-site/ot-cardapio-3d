@@ -1,7 +1,7 @@
-import {plateScale} from './ar-spatial.js?v=0.3.1';
-import {installSpatialUI} from './spatial-ui.js?v=0.3.1';
-import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics,observeNativeLaunch} from './viewer-policy.js?v=0.3.1';
-import {assetPath} from './asset-policy.js?v=0.3.1';
+import {plateScale} from './ar-spatial.js?v=0.3.2';
+import {installSpatialUI} from './spatial-ui.js?v=0.3.2';
+import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics,observeNativeLaunch} from './viewer-policy.js?v=0.3.2';
+import {assetPath} from './asset-policy.js?v=0.3.2';
 export function createExperience(onLock=()=>{}){
 const $=id=>document.getElementById(id);
 const stage=$('stage'),loadButton=$('load-model'),arButton=$('launch-ar'),status=$('status'),progress=$('download-progress');
