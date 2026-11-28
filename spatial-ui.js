@@ -1,5 +1,5 @@
-import {SpatialSession} from './ar-spatial.js?v=0.3.2';
-export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics}){
+import {SpatialSession} from './ar-spatial.js?v=0.3.3';
+export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,onExit,onNative,nativeAvailable=()=>false}){
  const controller=new SpatialSession(viewer,{mode,factor});viewer.otSpatialController=controller;
  const panel=document.createElement('section');panel.className='xr-panel';panel.hidden=true;panel.setAttribute('aria-label','Controles espaciais da realidade aumentada');panel.append(hint);
  const actions=document.createElement('div');actions.className='xr-actions';
@@ -7,11 +7,14 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics}){
  const lock=button('xr-lock','Desbloquear gestos',()=>controller.setLocked(!controller.locked));
  const reposition=button('xr-reposition','Reposicionar',()=>controller.beginPlacement());
  const reset=button('xr-reset-scale','Restaurar dimensões',()=>controller.restoreDimensions());
+ const exit3D=button('xr-back-3d','Voltar ao 3D',()=>onExit?.());
+ const native=button('xr-use-native','Usar visualizador do Android',()=>onNative?.());native.hidden=!nativeAvailable();
  reset.hidden=mode==='real';panel.append(actions);
  const label=document.createElement('label');label.className='xr-scale';label.hidden=mode==='real';label.textContent='Escala ilustrativa';
  const range=document.createElement('input');range.id='xr-scale';range.type='range';range.min='.25';range.max='4';range.step='.01';range.value=String(factor);range.setAttribute('aria-label','Ajustar escala ilustrativa em AR');range.addEventListener('input',()=>controller.setFactor(range.value));
  const output=document.createElement('output');label.append(range,output);panel.append(label);viewer.append(panel);
  function update(detail){
+  native.hidden=!nativeAvailable();
   reset.hidden=detail.mode==='real';label.hidden=detail.mode==='real';
   diagnostics.data.spatial={...detail};diagnostics.event('spatial-status',detail);
   document.getElementById('diag-spatial').textContent=detail.state;
@@ -32,9 +35,12 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics}){
    'hit-test-unavailable':'O hit test não ficou disponível. Saia da AR e tente novamente ou compare com Scene Viewer.',
    'unsupported-interaction':'Controles espaciais OT indisponíveis neste tipo de sessão.'
   };
+  if(detail.placementDelayed&&!messages[detail.state])hint.textContent='A mesa ainda não foi encontrada. Use Voltar ao 3D e tente outro visualizador.';
   if(messages[detail.state])hint.textContent=prefix+messages[detail.state]+(detail.recovered?' Rastreamento recuperado: confira a posição antes de medir.':'');
  }
  viewer.addEventListener('ot-ar-spatial',event=>update(event.detail));
+ viewer.addEventListener('ot-ar-opened',()=>{viewer.dataset.otSession='open';panel.hidden=false;hint.textContent='Preparando a visão da mesa. Se não aparecer, use Voltar ao 3D.';lock.disabled=true;reposition.disabled=true;range.disabled=true;reset.disabled=true;});
+ viewer.addEventListener('ot-ar-ended',()=>{delete viewer.dataset.otSession;panel.hidden=true;});
  viewer.addEventListener('ar-status',event=>{panel.hidden=!controller.active||!['session-started','object-placed'].includes(event.detail.status);});
  return controller;
 }

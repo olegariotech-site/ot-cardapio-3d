@@ -16,10 +16,17 @@ export class SpatialSession {
     if(this.renderer)throw Error('Encerre a AR para trocar de modo');
     this.mode=mode;this.factor=mode==='real'?1:Math.max(.25,Math.min(4,factor));
   }
+  sessionOpened(session){
+    this.preparedSession=session;this.sessionEnded=false;
+    session.addEventListener('end',()=>{this.sessionEnded=true;if(this.preparedSession===session)this.preparedSession=null;this.element.dispatchEvent(new CustomEvent('ot-ar-ended'));},{once:true});
+    this.element.dispatchEvent(new CustomEvent('ot-ar-opened'));
+  }
+  endSession(){const session=this.preparedSession||this.renderer?.currentSession;if(!session?.end)return Promise.resolve(false);return Promise.resolve().then(()=>session.end()).then(()=>true);}
   emit(extra={}){
     this.element.dispatchEvent(new CustomEvent('ot-ar-spatial',{detail:{state:this.state,locked:this.locked,anchor:this.anchorState,gestures:this.gestureSupport||'pending',mode:this.mode,factor:this.factor,tracking:this.poseOK?'pose-available':'pose-unavailable',...extra}}));
   }
   connect(renderer){
+    if(this.sessionEnded){renderer.postSessionCleanup?.();return;}
     this.renderer=renderer;this.scene=renderer.presentedScene;this.epoch++;this.anchor=null;this.pendingAnchor=false;this.pendingLock=false;this.repositionNotice=false;this.samples=[];this.placed=false;this.locked=true;this.poseOK=false;this.recoveryFrames=0;this.lastTime=null;this.fpsFrames=0;this.fpsTime=null;this.lastPoseTime=null;this.searchStarted=null;this.searchNotice=false;this.anchorConfirmed=false;this.anchorWaitStarted=null;
     this.active=renderer.xrMode==='screen-space';
     this.gestureSupport=renderer.transientHitTestSource?'available':'pending';
