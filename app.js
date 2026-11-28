@@ -1,5 +1,5 @@
-import {validateCatalog,currency,VERSION} from './asset-policy.js?v=0.3.2';
-import {createExperience} from './experience.js?v=0.3.2';
+import {validateCatalog,currency,VERSION} from './asset-policy.js?v=0.3.3';
+import {createExperience} from './experience.js?v=0.3.3';
 const $=id=>document.getElementById(id),dialog=$('experience');
 let catalog,selectedIndex=0,opener;
 const categoryNames={padaria:'Padaria',lanches:'Lanches',pizzas:'Pizzas',pratos:'Pratos',confeitaria:'Confeitaria',bebidas:'Bebidas'};
@@ -31,5 +31,5 @@ for(const button of document.querySelectorAll('button[data-category]'))button.ad
 });
 try{
  const response=await fetch(`./catalog.json?v=${VERSION}`,{cache:'no-cache'});if(!response.ok)throw Error('catalog-download');catalog=validateCatalog(await response.json());
- if(!rowsMatch(catalog.products))throw Error('catalog-html-mismatch');bindProducts();$('catalog-status').textContent='';
+ if(!rowsMatch(catalog.products))throw Error('catalog-html-mismatch');bindProducts();$('catalog-status').textContent='';window.dispatchEvent(new CustomEvent('ot-menu-ready'));function nativeFallback(){const id=new URLSearchParams(location.hash.slice(1)).get('ar-fallback');if(!id)return;const index=catalog.products.findIndex(p=>p.id===id);if(index<0)return;openProduct(index);controller.nativeFallback();history.replaceState(null,'',location.pathname+location.search);}window.addEventListener('hashchange',nativeFallback);nativeFallback();
 }catch{ $('catalog-status').textContent='Não foi possível preparar o 3D. As imagens e informações continuam disponíveis. Recarregue a página para tentar novamente.';}

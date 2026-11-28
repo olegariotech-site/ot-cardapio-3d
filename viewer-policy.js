@@ -1,7 +1,7 @@
 // Radius limits are explicit for the single calibrated 20 cm product. The engine
 // uses different percentage bases for min-camera-orbit and camera-orbit.
 export const CAMERA = Object.freeze({orbit:'25deg 65deg 100%',target:'auto auto auto',min:'auto 35deg 0.36m',max:'auto 85deg 0.48m',fov:'30deg'});
-export const AR_MODES = Object.freeze({auto:'webxr scene-viewer quick-look',webxr:'webxr','scene-viewer':'scene-viewer','quick-look':'quick-look'});
+export const AR_MODES = Object.freeze({auto:'scene-viewer quick-look webxr',webxr:'webxr','scene-viewer':'scene-viewer','quick-look':'quick-look'});
 export const A11Y_PT = Object.freeze({
   'interaction-prompt':'Arraste ou use as setas para girar. Use a pinça para aproximar dentro dos limites.',
   front:'Vista frontal do alimento',right:'Vista pelo lado direito',back:'Vista traseira do alimento',left:'Vista pelo lado esquerdo',
@@ -54,7 +54,7 @@ export function observeNativeLaunch(action,onAnchor) {
 export function localDiagnostics() {
   const ua=navigator.userAgent;
   const browser=/EdgA\//.test(ua)?'Edge Android':/Edg\//.test(ua)?'Edge':/CriOS\//.test(ua)?'Chrome iOS':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Outro navegador';
-  const data={version:'0.3.2',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
+  const data={version:'0.3.3',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
   const $=id=>document.getElementById(id);
   $('diag-browser').textContent=browser;
   $('diag-render').textContent=`DPR ${window.devicePixelRatio}; FPS físico não medido`;
