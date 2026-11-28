@@ -1,4 +1,4 @@
-import {SpatialSession} from './ar-spatial.js?v=0.3.1';
+import {SpatialSession} from './ar-spatial.js?v=0.3.2';
 export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics}){
  const controller=new SpatialSession(viewer,{mode,factor});viewer.otSpatialController=controller;
  const panel=document.createElement('section');panel.className='xr-panel';panel.hidden=true;panel.setAttribute('aria-label','Controles espaciais da realidade aumentada');panel.append(hint);
@@ -24,7 +24,7 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics}){
   range.value=String(detail.factor);output.textContent=`${Math.round(product.physical.widthM*detail.factor*1000)/10} cm de largura · ${Math.round(detail.factor*100)}%`;
   const prefix=detail.mode==='real'?'':detail.mode==='plate'?'Ajuste ao prato: escala ilustrativa. ':'Exploração livre: escala ilustrativa. ';
   const messages={
-   searching:'Aponte o centro da tela para uma mesa com textura e aguarde. Evite espelhos e reflexos.',
+   searching:detail.placementDelayed?'Ainda procurando a mesa. Afaste um pouco o celular, aponte para a superfície ao lado do prato e mova devagar. Se não aparecer, use Reposicionar ou tente Scene Viewer.':'Aponte o centro da tela para uma mesa com textura e mova devagar. Evite espelhos e reflexos.',
    locked:detail.anchor==='tracked'?'Âncora acompanhada. Gestos bloqueados; confira a posição com uma referência física.':detail.anchor==='unavailable'?'Gestos bloqueados; âncora indisponível. Se houver deslocamento, use Reposicionar.':'Gestos bloqueados. Aguardando confirmação da âncora.',
    moving:'Gestos liberados. Arraste para mover ou gire; depois toque em Fixar posição.',
    lost:'Posição ocultada por perda de rastreamento. Pare e aponte para uma área iluminada e com textura. Sem âncora, use Reposicionar.',
