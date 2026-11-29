@@ -166,7 +166,8 @@ $('launch-native-ar').addEventListener('click',event=>{
  if(!product||!capability.secure||arActive||nativePending||launchBusy||!['scene-viewer','quick-look'].includes(mode)){event.preventDefault();return;}
  pauseRotation();nativePending=true;diagnostics.nativeAnchor(link);diagnostics.event(`${mode}-direct-user-link`,{threeDReady:ready});updateAR();
  const current=generation;
- setTimeout(()=>{if(current===generation&&nativePending&&!document.hidden){nativePending=false;capability.nativeFailed=true;configureViewer();showRescue(mode==='scene-viewer'?'O visualizador Android não abriu. Tente AR no navegador ou continue no 3D.':'O visualizador Apple não abriu. Continue no 3D.');diagnostics.event(`${mode}-handoff-not-confirmed`);}},6500);
+ const handoffTimeout=mode==='scene-viewer'?6500:1800;
+ setTimeout(()=>{if(current!==generation||!nativePending||document.hidden)return;nativePending=false;if(mode==='scene-viewer'){capability.nativeFailed=true;configureViewer();showRescue('O visualizador Android não abriu. Tente AR no navegador ou continue no 3D.');diagnostics.event('scene-viewer-handoff-not-confirmed');}else{updateAR();say('Se a visualização não abriu, toque novamente.');diagnostics.event('quick-look-handoff-checkpoint');}},handoffTimeout);
 });
 function selectMode(mode){if(arActive||nativePending||launchBusy)return;$('ar-mode').value=mode;diagnostics.data.requestedMode=mode;diagnostics.event('ar-mode-selected',{mode});configureViewer();refreshAR(generation);}
 $('continue-3d').addEventListener('click',()=>exitTo3D('Continue no 3D. Use Girar, Giro automático e Restaurar.'));
