@@ -16,13 +16,23 @@ export function chooseAR(signals,requested='auto',scale='real'){
  if(!['auto','webxr','scene-viewer','quick-look'].includes(requested)||!['real','free','plate'].includes(scale))throw Error('Configuração de AR inválida');
  if(!signals.secure)return {mode:'3d',reason:'insecure-context'};
  if(signals.embedded)return {mode:'external-browser',reason:'embedded-browser-signal'};
- if(scale==='plate'||requested==='webxr')return {mode:signals.webxr===true?'webxr':'3d',reason:signals.webxr===true?'webxr-confirmed':signals.webxr===null?'webxr-probe-pending':'webxr-unavailable'};
+ const probePending=signals.webxr===null&&signals.webxrEvidence==='not-probed';
+ if(scale==='plate'||requested==='webxr'){
+  if(signals.webxr===true)return {mode:'webxr',reason:'webxr-confirmed'};
+  if(probePending)return {mode:'checking',reason:'webxr-probe-pending'};
+  return {mode:'3d',reason:signals.webxr===null?'webxr-probe-timeout':'webxr-unavailable'};
+ }
  if(requested==='quick-look')return {mode:signals.quickLook?'quick-look':'3d',reason:signals.quickLook?'rel-ar-supported':'quick-look-unavailable'};
  if(requested==='scene-viewer')return {mode:signals.os==='android'?'scene-viewer':'3d',reason:signals.os==='android'?'android-native-candidate':'not-android'};
  if(signals.os==='ios'&&signals.quickLook)return {mode:'quick-look',reason:'ios-rel-ar-supported'};
- if(signals.os==='android'&&!signals.nativeFailed)return {mode:'scene-viewer',reason:'android-native-first'};
+ if(signals.os==='android'){
+  if(signals.webxr===true)return {mode:'webxr',reason:'android-webxr-confirmed-first'};
+  if(probePending)return {mode:'checking',reason:'webxr-probe-pending'};
+  if(!signals.nativeFailed)return {mode:'scene-viewer',reason:'android-scene-viewer-fallback'};
+  return {mode:'3d',reason:'android-ar-fallbacks-exhausted'};
+ }
  if(signals.webxr===true)return {mode:'webxr',reason:'webxr-confirmed'};
- return {mode:'3d',reason:signals.nativeFailed?'native-failed-no-webxr':'no-confirmed-ar'};
+ return {mode:'3d',reason:'no-confirmed-ar'};
 }
 export function fallbackURL(id,base=document.baseURI){
  if(!/^[a-z][a-z0-9-]{0,63}$/.test(id))throw Error('Produto inválido');const url=new URL('./',base);url.hash='ar-fallback='+id;return url.href;
