@@ -24,7 +24,7 @@ export function chooseAR(signals,requested='auto',scale='real'){
  }
  if(requested==='quick-look')return {mode:signals.quickLook?'quick-look':'3d',reason:signals.quickLook?'rel-ar-supported':'quick-look-unavailable'};
  if(requested==='scene-viewer')return {mode:signals.os==='android'?'scene-viewer':'3d',reason:signals.os==='android'?'android-native-candidate':'not-android'};
- if(signals.os==='ios'&&signals.quickLook)return {mode:'quick-look',reason:'ios-rel-ar-supported'};
+ if(signals.os==='ios'&&signals.quickLook&&!signals.nativeFailed)return {mode:'quick-look',reason:'ios-rel-ar-supported'};
  if(signals.os==='android'){
   if(signals.webxr===true)return {mode:'webxr',reason:'android-webxr-confirmed-first'};
   if(probePending)return {mode:'checking',reason:'webxr-probe-pending'};
