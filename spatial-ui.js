@@ -1,4 +1,4 @@
-import {SpatialSession} from './ar-spatial.js?v=0.3.3';
+import {SpatialSession} from './ar-spatial.js?v=0.3.4';
 export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,onExit,onNative,nativeAvailable=()=>false}){
  const controller=new SpatialSession(viewer,{mode,factor});viewer.otSpatialController=controller;
  const panel=document.createElement('section');panel.className='xr-panel';panel.hidden=true;panel.setAttribute('aria-label','Controles espaciais da realidade aumentada');panel.append(hint);
@@ -28,7 +28,7 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,on
   const prefix=detail.mode==='real'?'':detail.mode==='plate'?'Ajuste ao prato: escala ilustrativa. ':'Exploração livre: escala ilustrativa. ';
   const messages={
    searching:detail.placementDelayed?'Ainda procurando a mesa. Afaste um pouco o celular, aponte para a superfície ao lado do prato e mova devagar. Se não aparecer, use Reposicionar ou tente Scene Viewer.':'Aponte o centro da tela para uma mesa com textura e mova devagar. Evite espelhos e reflexos.',
-   locked:detail.anchor==='tracked'?'Âncora acompanhada. Gestos bloqueados; confira a posição com uma referência física.':detail.anchor==='unavailable'?'Gestos bloqueados; âncora indisponível. Se houver deslocamento, use Reposicionar.':'Gestos bloqueados. Aguardando confirmação da âncora.',
+   locked:detail.anchor==='tracked'?'Alimento posicionado. Gestos bloqueados para manter a posição.':detail.anchor==='unavailable'?'Alimento posicionado. O rastreamento auxiliar não está disponível; use Reposicionar se necessário.':'Alimento posicionado. Aguarde a estabilização ou use Reposicionar.',
    moving:'Gestos liberados. Arraste para mover ou gire; depois toque em Fixar posição.',
    lost:'Posição ocultada por perda de rastreamento. Pare e aponte para uma área iluminada e com textura. Sem âncora, use Reposicionar.',
    'anchor-lost':'Âncora temporariamente não localizada. O alimento ficará oculto até a recuperação ou um novo posicionamento.',
