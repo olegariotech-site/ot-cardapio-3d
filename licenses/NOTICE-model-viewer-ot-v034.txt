@@ -1,0 +1,5 @@
+Model Viewer 4.4.0 — Apache License 2.0.
+Original Google and bundled dependency notices remain in licenses/.
+OLEGARIO TECH, 2026-11-29: preserved the v033 rendering/spatial bridge and changed only the WebXR exception path: removed the lifetime block and implicit activateAR retry, dispatching failed for the user-controlled router.
+Reason: a denied request must not permanently disable a new explicit attempt.
+The original v033 binary and patch are preserved. No occlusion, decoders or scene geometry changes.

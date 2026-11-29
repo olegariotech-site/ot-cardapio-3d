@@ -11,3 +11,12 @@
 
 .compatibility-status{font-size:10px;line-height:1.45;color:var(--muted);margin:8px 0}.ar-rescue,.browser-guide{border:1px solid #67e8f950;border-radius:12px;padding:12px;margin:10px 0;font-size:12px;line-height:1.5;background:#12101c}.ar-rescue[hidden],.browser-guide[hidden]{display:none}.ar-rescue>div{display:flex;flex-wrap:wrap;gap:8px}.ar-rescue button,.browser-guide button{min-height:44px;border:1px solid #67e8f970;border-radius:9px;background:#161320;color:white;padding:9px;font-size:12px}.browser-guide input{width:100%;min-height:44px;background:#050008;color:white;border:1px solid #ffffff40;padding:8px;margin-top:8px}
 model-viewer[data-ot-session=open] .xr-panel .xr-hint{display:block}
+
+/* Three zones: actual engine exit stays top-right; center receives no pointer layer. */
+.xr-panel{inset:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(var(--ot-browser-clearance,76px) + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));max-width:none;max-height:none;padding:0;border:0;background:none;overflow:visible;display:grid;grid-template-rows:auto 1fr auto;pointer-events:none;border-radius:0}
+.xr-header{grid-row:1;justify-self:start;max-width:calc(100% - 115px);min-height:44px;padding:9px 10px;border-radius:10px;background:#050008e8;font-size:12px;line-height:1.3;display:flex;align-items:center;overflow-wrap:anywhere}
+.xr-body{grid-row:3;background:#050008ed;border:1px solid #ffffff40;border-radius:14px;padding:10px;pointer-events:auto;max-height:min(45dvh,290px);overflow:auto}
+.xr-panel .xr-hint{font-size:12px;line-height:1.4;margin:0 0 8px;display:block}
+.xr-actions button{min-width:44px;min-height:44px}.xr-extra{padding:0;margin-top:5px;border:0}.xr-extra summary{min-height:44px;display:flex;align-items:center;cursor:pointer}.xr-extra .xr-actions{margin:5px 0}
+.exit-ar{top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));min-width:100px;max-width:110px;min-height:44px}
+@media(orientation:landscape) and (max-height:500px){.xr-header{font-size:11px}.xr-body{max-height:calc(100dvh - 160px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:7px}.xr-panel .xr-hint{font-size:11px;margin-bottom:4px}}
