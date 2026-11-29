@@ -1,16 +1,20 @@
-import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.3';
-import {arWatchdog} from './ar-watchdog.js?v=0.3.3';
-import {plateScale} from './ar-spatial.js?v=0.3.3';
-import {installSpatialUI} from './spatial-ui.js?v=0.3.3';
-import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics,observeNativeLaunch} from './viewer-policy.js?v=0.3.3';
-import {assetPath} from './asset-policy.js?v=0.3.3';
+import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.4';
+import {arWatchdog} from './ar-watchdog.js?v=0.3.4';
+import {plateScale} from './ar-spatial.js?v=0.3.4';
+import {installSpatialUI} from './spatial-ui.js?v=0.3.4';
+import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics,observeNativeLaunch} from './viewer-policy.js?v=0.3.4';
+import {assetPath} from './asset-policy.js?v=0.3.4';
 export function createExperience(onLock=()=>{}){
 const $=id=>document.getElementById(id);
 const stage=$('stage'),loadButton=$('load-model'),arButton=$('launch-ar'),status=$('status'),progress=$('download-progress');
 const diagnostics=localDiagnostics();
 let scaleMode='real',spatial,platePreviousARMode='auto',capability=currentSignals(),nativeLink,modelBlobURL,sessionStartedAt=null,rescueMessage='',permissionNotice;
 diagnostics.data.compatibility={...capability};
-const decision=()=>chooseAR(capability,$('ar-mode').value,scaleMode);
+const decision=()=>{
+ const selected=chooseAR(capability,$('ar-mode').value,scaleMode);
+ if(selected.mode==='webxr'&&$('ar-mode').value==='auto'&&capability.os==='android'&&ready&&viewer&&!viewer.canActivateAR&&!capability.nativeFailed)return {mode:'scene-viewer',reason:'webxr-not-activatable-native-fallback'};
+ return selected;
+};
 function validPlate(){return $('plate-diameter').checkValidity()&&$('plate-diameter').value!==''&&$('plate-coverage').checkValidity();}
 function scaleGeometry(){const measured=ready&&viewer?.getDimensions();return {...product.physical,depthM:measured?.z??product.physical.depthM};}
 function scaleFactor(){return scaleMode==='plate'&&validPlate()?plateScale(scaleGeometry(),$('plate-diameter').value,$('plate-coverage').value):1;}
@@ -26,19 +30,27 @@ function engine(){
     enginePromise.catch(()=>{engineFailed=true;});
   }return enginePromise;
 }
-function configureViewer(){if(!viewer||!product)return;const choice=decision();applyARMode(viewer,'webxr',assetPath(product.assets.usdz,'.usdz'),scaleMode);}
+function configureViewer(){if(!viewer||!product)return;applyARMode(viewer,'webxr',assetPath(product.assets.usdz,'.usdz'),scaleMode);}
 function updateAR(){
   const locked=arActive||nativePending||launchBusy;onLock(locked);
   $('scale-controls').disabled=locked||!product;$('ar-mode').disabled=locked;
   document.querySelector('[name=scale-mode][value=plate]').disabled=locked||!ready||capability.webxr!==true;
-  const choice=decision(),native=['scene-viewer','quick-look'].includes(choice.mode);
-  arButton.disabled=!product||locked||!capability.secure||(!native&&!(choice.mode==='webxr'&&ready&&viewer?.canActivateAR))||(scaleMode==='plate'&&!validPlate());
+  const choice=decision(),native=['scene-viewer','quick-look'].includes(choice.mode),checking=choice.mode==='checking',sceneSelected=choice.mode==='scene-viewer';
+  const sceneLink=$('launch-scene-viewer');
+  arButton.hidden=sceneSelected;sceneLink.hidden=!sceneSelected;
+  if(sceneSelected&&product&&scaleMode!=='plate')sceneLink.href=sceneViewerURL(product,assetPath(product.assets.glb,'.glb'),scaleMode);
+  else sceneLink.removeAttribute('href');
+  const disabled=!product||locked||!capability.secure||checking||(!native&&!(choice.mode==='webxr'&&ready&&viewer?.canActivateAR))||(scaleMode==='plate'&&!validPlate());
+  arButton.disabled=disabled;
+  sceneLink.setAttribute('aria-disabled',String(!sceneSelected||locked||!product||!capability.secure));
+  sceneLink.tabIndex=sceneSelected&&!locked?0:-1;
   $('browser-guide').hidden=!capability.embedded;
-  $('compatibility-status').textContent=capability.embedded?'Navegador interno provável. Abra este link no Chrome ou Edge (Android), ou no Safari (iPhone). O 3D continua disponível.':choice.mode==='scene-viewer'?'Android: visualizador nativo recomendado. A disponibilidade será confirmada ao abrir.':choice.mode==='quick-look'?'iPhone/iPad: visualizador nativo disponível neste navegador.':choice.mode==='webxr'?'AR no navegador disponível. Posicione primeiro; a estabilização vem em seguida.':capability.webxr===null?(capability.webxrEvidence==='probe-timeout'?'Não foi possível confirmar a AR a tempo. Continue no 3D; você pode verificar novamente no painel de teste.':'Verificando a opção de AR. Você já pode explorar em 3D.'):'AR não confirmada neste navegador. Explore o alimento em 3D.';
-  $('ar-help').textContent=!capability.secure?'A AR precisa de HTTPS. O 3D continua disponível.':arActive?'Aponte para uma mesa iluminada e com textura. Use Voltar ao 3D se o alimento não aparecer.':nativePending?'Visualizador nativo chamado. Se não aparecer, volte e continue no 3D.':native?'Ao abrir, procure uma mesa iluminada. Se o alimento não aparecer, use Voltar no aparelho e continue no 3D.':capability.embedded?'Use o menu do aplicativo para abrir no navegador; você pode copiar o link abaixo.':choice.mode==='webxr'?'Permita a câmera e aponte para uma mesa fosca.':'O 3D interativo permanece disponível, mesmo sem AR.';
-  $('try-native').hidden=capability.os!=='android'||capability.embedded||scaleMode==='plate';$('try-webxr').hidden=capability.webxr!==true||capability.embedded;
+  $('compatibility-status').textContent=capability.embedded?'Navegador interno provável. Abra este link no Chrome ou Edge (Android), ou no Safari (iPhone). O 3D continua disponível.':checking?'Verificando a melhor opção de realidade aumentada. O 3D já está disponível.':choice.mode==='scene-viewer'?'Android: visualizador nativo pronto para abrir.':choice.mode==='quick-look'?'iPhone/iPad: visualizador nativo disponível neste navegador.':choice.mode==='webxr'?'AR no navegador disponível. Posicione primeiro; a estabilização vem em seguida.':capability.webxr===null?(capability.webxrEvidence==='probe-timeout'?'Não foi possível confirmar a AR a tempo. Continue no 3D ou tente o visualizador Android.':'Verificando a opção de AR. Você já pode explorar em 3D.'):'AR não confirmada neste navegador. Explore o alimento em 3D.';
+  $('ar-help').textContent=!capability.secure?'A AR precisa de HTTPS. O 3D continua disponível.':arActive?'Aponte para uma mesa iluminada e com textura. Use Voltar ao 3D se o alimento não aparecer.':nativePending?'Visualizador chamado. Se não aparecer, volte e continue no 3D.':checking?'Aguarde um instante enquanto verificamos a melhor opção.':sceneSelected?'Toque para abrir o visualizador do Android. Se não iniciar, volte e escolha AR no navegador.':choice.mode==='quick-look'?'Toque para abrir a visualização em realidade aumentada da Apple.':capability.embedded?'Use o menu do aplicativo para abrir no navegador; você pode copiar o link abaixo.':choice.mode==='webxr'?'Permita a câmera e aponte para uma mesa fosca.':'O 3D interativo permanece disponível, mesmo sem AR.';
+  $('try-native').hidden=capability.os!=='android'||capability.embedded||scaleMode==='plate'||sceneSelected;
+  $('try-webxr').hidden=capability.webxr!==true||capability.embedded||choice.mode==='webxr';
   $('diag-compatibility').textContent=`${capability.os}; WebXR ${capability.webxr===null?'não confirmado':capability.webxr?'confirmado pela API':'indisponível'}; nativo: confirmação no aparelho`;
-  diagnostics.data.compatibility={...capability};diagnostics.data.recommendedMode=choice.mode;
+  diagnostics.data.compatibility={...capability};diagnostics.data.recommendedMode=choice.mode;diagnostics.data.selectionReason=choice.reason;
 }
 function showRescue(message){rescueMessage=message;$('ar-rescue').hidden=false;$('ar-rescue-message').textContent=message;updateAR();}
 async function exitTo3D(message='Você voltou ao 3D. Pode tentar outra opção de AR.'){
@@ -132,26 +144,32 @@ async function loadModel(event){
   }catch(error){if(current!==generation)return;fail(error.message==='webgl-unavailable'?'Este navegador não disponibilizou os recursos para exibir o 3D. A fotografia continua disponível.':'Não foi possível preparar a experiência. Confira a conexão e tente novamente.');}
 }
 loadButton.addEventListener('click',loadModel);
-function launchAR(){
+function launchAR(event){
  const choice=decision();if(!product||!capability.secure||arActive||nativePending||launchBusy)return;
- if(['scene-viewer','quick-look'].includes(choice.mode)){
-  nativeLink?.remove();nativeLink=document.createElement('a');nativeLink.hidden=true;
-  if(choice.mode==='scene-viewer')nativeLink.href=sceneViewerURL(product,assetPath(product.assets.glb,'.glb'),scaleMode);
-  else{nativeLink.rel='ar';nativeLink.href=quickLookURL(assetPath(product.assets.usdz,'.usdz'),scaleMode);const image=document.createElement('img');image.src=assetPath(product.assets.poster,'.webp');nativeLink.append(image);}
-  document.body.append(nativeLink);pauseRotation();nativePending=true;diagnostics.nativeAnchor(nativeLink);diagnostics.event('native-launch-without-3d-gate',{mode:choice.mode,threeDReady:ready});updateAR();
-  // Synchronous click preserves the trusted user activation for native viewers.
-  try{nativeLink.click();}catch{nativePending=false;capability.nativeFailed=true;configureViewer();showRescue('O visualizador não abriu. Continue no 3D ou selecione AR no navegador.');}
-  const current=generation;setTimeout(()=>{if(current===generation&&nativePending&&!document.hidden){nativePending=false;capability.nativeFailed=true;configureViewer();showRescue('Não recebemos confirmação de abertura. Continue no 3D, tente AR no navegador ou abra no Chrome/Edge/Safari.');diagnostics.event('native-handoff-not-confirmed');}},6000);return;
+ if(choice.mode==='scene-viewer'){event?.preventDefault();showRescue('Visualizador Android selecionado. Use o botão Ver na minha mesa para abrir.');return;}
+ if(choice.mode==='quick-look'){
+  nativeLink?.remove();nativeLink=document.createElement('a');nativeLink.hidden=true;nativeLink.rel='ar';nativeLink.href=quickLookURL(assetPath(product.assets.usdz,'.usdz'),scaleMode);
+  const image=document.createElement('img');image.src=assetPath(product.assets.poster,'.webp');nativeLink.append(image);
+  document.body.append(nativeLink);pauseRotation();nativePending=true;diagnostics.nativeAnchor(nativeLink);diagnostics.event('quick-look-launch',{threeDReady:ready});updateAR();
+  try{nativeLink.click();}catch{nativePending=false;showRescue('O visualizador não abriu. Continue no 3D.');}
+  const current=generation;setTimeout(()=>{if(current===generation&&nativePending&&!document.hidden){nativePending=false;showRescue('Não recebemos confirmação de abertura. Continue no 3D e tente novamente.');diagnostics.event('quick-look-handoff-not-confirmed');}},6000);return;
  }
- if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR){updateAR();showRescue('Continue no 3D ou abra o link em um navegador compatível.');return;}
- spatial?.configure(scaleMode,scaleFactor());pauseRotation();launchBusy=true;rescueMessage='';$('ar-rescue').hidden=true;updateAR();const current=generation;
+ if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR){event?.preventDefault();updateAR();showRescue('Continue no 3D ou abra o link em um navegador compatível.');return;}
+ event?.preventDefault();spatial?.configure(scaleMode,scaleFactor());pauseRotation();launchBusy=true;rescueMessage='';$('ar-rescue').hidden=true;updateAR();const current=generation;
  permissionNotice=setTimeout(()=>{if(current===generation&&launchBusy&&!arActive)showRescue('Confira a permissão de câmera. Você pode cancelar a solicitação e continuar no 3D.');},10000);
  observeNativeLaunch(()=>viewer.activateAR(),a=>diagnostics.nativeAnchor(a)).catch(()=>{watchdog.stop();clearTimeout(permissionNotice);nativePending=false;arActive=false;showRescue('A sessão de AR não iniciou. O 3D continua disponível.');}).finally(()=>{launchBusy=false;updateAR();});
 }
 arButton.addEventListener('click',launchAR);
+$('launch-scene-viewer').addEventListener('click',event=>{
+ const link=event.currentTarget;
+ if(!product||!capability.secure||arActive||nativePending||launchBusy||decision().mode!=='scene-viewer'){event.preventDefault();return;}
+ pauseRotation();nativePending=true;diagnostics.nativeAnchor(link);diagnostics.event('scene-viewer-direct-user-link',{threeDReady:ready});updateAR();
+ const current=generation;
+ setTimeout(()=>{if(current===generation&&nativePending&&!document.hidden){nativePending=false;capability.nativeFailed=true;configureViewer();showRescue('O visualizador Android não abriu. Tente AR no navegador ou continue no 3D.');diagnostics.event('scene-viewer-handoff-not-confirmed');}},6500);
+});
 function selectMode(mode){if(arActive||nativePending||launchBusy)return;$('ar-mode').value=mode;diagnostics.data.requestedMode=mode;diagnostics.event('ar-mode-selected',{mode});configureViewer();refreshAR(generation);}
 $('continue-3d').addEventListener('click',()=>exitTo3D('Continue no 3D. Use Girar, Giro automático e Restaurar.'));
-$('try-native').addEventListener('click',()=>{if(arActive)return;if(scaleMode==='plate')setScale('real');selectMode('scene-viewer');launchAR();});
+$('try-native').addEventListener('click',()=>{if(arActive)return;if(scaleMode==='plate')setScale('real');selectMode('scene-viewer');showRescue('Visualizador Android selecionado. Toque em Ver na minha mesa para abrir.');});
 $('try-webxr').addEventListener('click',()=>{if(arActive)return;selectMode('webxr');say('AR no navegador selecionada. Toque em Ver na minha mesa quando estiver disponível.');});
 $('copy-browser-link').addEventListener('click',async()=>{const url=new URL('./',document.baseURI).href;const field=$('browser-link');field.value=url;field.hidden=false;try{await navigator.clipboard.writeText(url);$('copy-link-status').textContent='Link copiado. Cole no Chrome/Edge ou no Safari.';}catch{field.focus();field.select();$('copy-link-status').textContent='Link selecionado. Copie e cole no navegador do aparelho.';}});
 $('rotate').addEventListener('click',()=>{if(!ready||arActive)return;pauseRotation();const orbit=viewer.getCameraOrbit();viewer.cameraOrbit=`${orbit.theta+Math.PI/2}rad ${orbit.phi}rad ${orbit.radius}m`;});
