@@ -38,7 +38,7 @@ export function restoreCamera(viewer, camera=CAMERA) {
 export function localDiagnostics() {
   const ua=navigator.userAgent;
   const browser=/SamsungBrowser\//.test(ua)?'Samsung Internet':/EdgA\//.test(ua)?'Edge Android':/Edg\//.test(ua)?'Edge':/CriOS\//.test(ua)?'Chrome iOS':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Outro navegador';
-  const data={version:'0.3.4',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
+  const data={version:'0.3.5',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
   const $=id=>document.getElementById(id);
   $('diag-browser').textContent=browser;
   $('diag-render').textContent=`DPR ${window.devicePixelRatio}; FPS físico não medido`;

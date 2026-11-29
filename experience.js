@@ -1,17 +1,22 @@
-import {ARRouter} from './ar-router.js?v=0.3.4';
-import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.4';
-import {arWatchdog} from './ar-watchdog.js?v=0.3.4';
-import {plateScale} from './ar-spatial.js?v=0.3.4';
-import {installSpatialUI} from './spatial-ui.js?v=0.3.4';
-import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.3.4';
-import {assetPath} from './asset-policy.js?v=0.3.4';
+import {ARRouter} from './ar-router.js?v=0.3.5';
+import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.5';
+import {arWatchdog} from './ar-watchdog.js?v=0.3.5';
+import {plateScale} from './ar-spatial.js?v=0.3.5';
+import {installSpatialUI} from './spatial-ui.js?v=0.3.5';
+import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.3.5';
+import {assetPath} from './asset-policy.js?v=0.3.5';
 export function createExperience(onLock=()=>{}){
 const $=id=>document.getElementById(id);
 const stage=$('stage'),loadButton=$('load-model'),arButton=$('launch-ar'),status=$('status'),progress=$('download-progress');
 const diagnostics=localDiagnostics();
 let scaleMode='real',spatial,platePreviousARMode='auto',capability=currentSignals(),modelBlobURL,sessionStartedAt=null,rescueMessage='',permissionNotice;
 diagnostics.data.compatibility={...capability};
-const decision=()=>chooseAR(capability,$('ar-mode').value,scaleMode);
+let autoWebXRFailed=false;
+const decision=()=>{
+ const selected=chooseAR(capability,$('ar-mode').value,scaleMode);
+ if(selected.mode==='webxr'&&capability.os==='android'&&$('ar-mode').value==='auto'&&scaleMode!=='plate'&&autoWebXRFailed)return {mode:'scene-viewer',reason:'webxr-preparation-or-session-failed'};
+ return selected;
+};
 function validPlate(){return $('plate-diameter').checkValidity()&&$('plate-diameter').value!==''&&$('plate-coverage').checkValidity();}
 function scaleGeometry(){const measured=ready&&viewer?.getDimensions();return {...product.physical,depthM:measured?.z??product.physical.depthM};}
 function scaleFactor(){return scaleMode==='plate'&&validPlate()?plateScale(scaleGeometry(),$('plate-diameter').value,$('plate-coverage').value):1;}
@@ -21,8 +26,10 @@ const router=new ARRouter({onChange({state,evidence,attempt}){
  arActive=router.locked;nativePending=router.pending&&attempt?.route!=='webxr';launchBusy=router.pending&&attempt?.route==='webxr';
  diagnostics.data.router={state,evidence,attempt,availability:router.availability};diagnostics.event('router-state',{state,evidence,token:attempt?.token});
  if(state==='native-unconfirmed')showRescue('A abertura ainda não foi confirmada. Você pode tentar novamente, escolher outra rota ou explorar em 3D.');
- else if(state==='recoverable')showRescue(evidence==='permission-still-pending'?'A permissão ainda está pendente no navegador. Cancele a solicitação ou volte à foto; uma autorização tardia será encerrada se você cancelar.':'A tentativa não iniciou. A foto, o 3D e uma nova tentativa continuam disponíveis.');
- else updateAR();
+ else if(state==='recoverable'){
+ if(attempt?.route==='webxr'&&evidence!=='permission-still-pending'&&capability.os==='android'&&$('ar-mode').value==='auto'&&scaleMode!=='plate')autoWebXRFailed=true;
+ showRescue(evidence==='permission-still-pending'?'A permissão ainda está pendente no navegador. Cancele a solicitação ou volte à foto; uma autorização tardia será encerrada se você cancelar.':'A tentativa não iniciou. A foto, o 3D e uma nova tentativa continuam disponíveis.');
+ }else updateAR();
 }});
 const say=(message,state='normal')=>{status.textContent=message;status.dataset.state=state;};
 const pauseRotation=()=>{if(viewer)viewer.autoRotate=false;$('spin').setAttribute('aria-pressed','false');};
@@ -41,6 +48,10 @@ function updateAR(){
   $('scale-controls').disabled=locked||!product;$('ar-mode').disabled=locked;
   document.querySelector('[name=scale-mode][value=plate]').disabled=locked||!ready||capability.webxr!==true;
   const choice=decision(),native=['scene-viewer','quick-look'].includes(choice.mode),checking=choice.mode==='checking',sceneSelected=choice.mode==='scene-viewer';
+  const preparing=choice.mode==='webxr'&&(!ready||!viewer?.canActivateAR)&&!locked&&!router.pending;
+  $('ar-cta-label').textContent=preparing?'Preparando realidade aumentada…':'Ver na minha mesa';
+  $('ar-native-alternative').hidden=!(product&&capability.secure&&!capability.embedded&&capability.os==='android'&&choice.mode==='webxr'&&scaleMode!=='plate'&&!locked&&!router.pending);
+  $('ar-webxr-alternative').hidden=!(product&&capability.secure&&!capability.embedded&&capability.os==='android'&&choice.mode==='scene-viewer'&&capability.webxr===true&&!locked&&!router.pending);
   const nativeLinkElement=$('launch-native-ar');
   arButton.hidden=native;nativeLinkElement.hidden=!native;
   if(sceneSelected&&product&&scaleMode!=='plate'){
@@ -59,7 +70,7 @@ function updateAR(){
   nativeLinkElement.tabIndex=native&&!locked&&!router.pending?0:-1;
   $('browser-guide').hidden=!capability.embedded;
   $('compatibility-status').textContent=capability.embedded?'Navegador interno provável. Abra este link no Chrome ou Edge (Android), ou no Safari (iPhone). O 3D continua disponível.':checking?'Verificando a melhor opção de realidade aumentada. O 3D já está disponível.':choice.mode==='scene-viewer'?'Android: visualizador nativo recomendado; disponibilidade confirmada no aparelho.':choice.mode==='quick-look'?'iPhone/iPad: visualizador nativo disponível neste navegador.':choice.mode==='webxr'?'AR no navegador disponível. Posicione primeiro; a estabilização vem em seguida.':capability.webxr===null?(capability.webxrEvidence==='probe-timeout'?'Não foi possível confirmar a AR a tempo. Continue no 3D ou tente o visualizador Android.':'Verificando a opção de AR. Você já pode explorar em 3D.'):'AR não confirmada neste navegador. Explore o alimento em 3D.';
-  $('ar-help').textContent=!capability.secure?'A AR precisa de HTTPS. O 3D continua disponível.':arActive?'Aponte para uma mesa iluminada e com textura. Use Voltar ao 3D se o alimento não aparecer.':nativePending?'Visualizador chamado. Se não aparecer, volte e continue no 3D.':checking?'Aguarde um instante enquanto verificamos a melhor opção.':sceneSelected?'Toque para abrir o visualizador do Android. Se não iniciar, volte e escolha AR no navegador.':choice.mode==='quick-look'?'Toque para abrir a visualização em realidade aumentada da Apple.':capability.embedded?'Use o menu do aplicativo para abrir no navegador; você pode copiar o link abaixo.':choice.mode==='webxr'?'Permita a câmera e aponte para uma mesa fosca.':'O 3D interativo permanece disponível, mesmo sem AR.';
+  $('ar-help').textContent=!capability.secure?'A AR precisa de HTTPS. O 3D continua disponível.':arActive?'Aponte para uma mesa iluminada e com textura. Use Voltar ao 3D se o alimento não aparecer.':nativePending?'Visualizador chamado. Se não aparecer, volte e continue no 3D.':checking?'Aguarde um instante enquanto verificamos a melhor opção.':sceneSelected?'Toque para abrir o visualizador do Android. Se não iniciar, volte e escolha AR no navegador.':choice.mode==='quick-look'?'Toque para abrir a visualização em realidade aumentada da Apple.':capability.embedded?'Use o menu do aplicativo para abrir no navegador; você pode copiar o link abaixo.':choice.mode==='webxr'?(preparing?'Preparando automaticamente o alimento para abrir a câmera. Aguarde o botão ficar disponível.':'Permita a câmera e aponte para uma mesa fosca.'):'O 3D interativo permanece disponível, mesmo sem AR.';
   $('try-native').hidden=capability.os!=='android'||capability.embedded||scaleMode==='plate'||sceneSelected;
   $('try-webxr').hidden=capability.webxr!==true||capability.embedded||choice.mode==='webxr';
   $('cancel-ar').hidden=!router.pending&&router.state!=='native-unconfirmed'&&router.state!=='recoverable';
@@ -76,10 +87,19 @@ async function exitTo3D(message='Você voltou à foto. Explore em 3D ou tente ou
 const watchdog=arWatchdog({onSlow(){if(!router.isCurrent(watchdogToken))return;diagnostics.event('ar-placement-over-5s');spatial?.emit({placementDelayed:true});showRescue('Ainda procurando a mesa. Evite reflexos ou volte ao produto para tentar outra rota.');},onTimeout(){if(router.isCurrent(watchdogToken))exitTo3D('Sem posição confiável em 15 segundos. Explore em 3D ou tente outra rota.');}});
 function refreshAR(current,remaining=16){
   if(current!==generation||!ready)return;updateAR();
-  if(arButton.disabled&&!arActive&&!nativePending&&remaining>0)setTimeout(()=>refreshAR(current,remaining-1),400);
+  if(decision().mode!=='webxr'||!arButton.disabled||arActive||nativePending||router.pending||xrRequestPending||spatial?.renderer)return;
+  if(remaining>0)setTimeout(()=>refreshAR(current,remaining-1),400);
+  else if(capability.os==='android'&&$('ar-mode').value==='auto'&&scaleMode!=='plate'){
+   autoWebXRFailed=true;diagnostics.event('webxr-activation-unavailable');showRescue('A câmera no navegador não ficou disponível. Toque em Ver na minha mesa para tentar o visualizador Android.');
+  }
+}
+function prepareWebXR(){
+ if(!product||product.status!=='ready'||router.locked||router.pending||loading||ready||engineFailed||autoWebXRFailed&&$('ar-mode').value==='auto')return;
+ if(decision().mode==='webxr'&&(capability.os==='android'||$('ar-mode').value==='webxr'))loadModel();
 }
 function restoreView(){if(!viewer||!ready||arActive||nativePending||launchBusy)return;pauseRotation();restoreCamera(viewer,cameraFor(product));diagnostics.event('3d-view-restored');}
 function fail(message){
+  if(decision().mode==='webxr'&&capability.os==='android'&&$('ar-mode').value==='auto'&&scaleMode!=='plate')autoWebXRFailed=true;
   if(router.attempt?.route==='webxr')router.cancel('3d-failed');
   generation++;clearTimeout(timeout);controller?.abort();pauseRotation();if(viewer){viewer.src=null;viewer.remove();}releaseModelURL();viewer=undefined;ready=false;loading=false;
   stage.setAttribute('aria-busy','false');stage.classList.remove('viewer-ready');$('viewer-controls').hidden=true;$('start-panel').hidden=false;progress.hidden=true;
@@ -159,7 +179,7 @@ async function loadModel(event){
 loadButton.addEventListener('click',loadModel);
 function launchAR(event){
  event?.preventDefault();const choice=decision();
- if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR||xrRequestPending||spatial?.renderer||router.locked){showRescue('Para WebXR, explore primeiro em 3D e confirme a permissão do navegador.');return;}
+ if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR||xrRequestPending||spatial?.renderer||router.locked){prepareWebXR();showRescue('A experiência ainda está sendo preparada. Tente novamente quando o botão estiver disponível.');return;}
  const token=router.begin({product:product.id,route:'webxr',scale:scaleMode});if(token===null)return;
  xrToken=token;watchdogToken=token;watchdog.stop();spatial.configure(scaleMode,scaleFactor());pauseRotation();rescueMessage='';$('ar-rescue').hidden=true;router.opening(token);xrRequestPending=true;
  // The SDK is WebXR-only. No global anchor prototype observer is needed.
@@ -177,11 +197,13 @@ $('launch-native-ar').addEventListener('click',event=>{
  diagnostics.nativeAnchor(link);diagnostics.event('native-direct-user-link',{threeDReady:ready,token});router.opening(token);
  // Do not preventDefault, replace href, or trigger another route here.
 });
-function selectMode(mode){if(router.locked)return;router.cancel('route-changed');watchdog.stop();$('ar-mode').value=mode;diagnostics.data.requestedMode=mode;configureViewer();updateAR();}
+function selectMode(mode){if(router.locked)return;router.cancel('route-changed');watchdog.stop();autoWebXRFailed=false;$('ar-mode').value=mode;diagnostics.data.requestedMode=mode;configureViewer();updateAR();prepareWebXR();if(ready)refreshAR(generation);}
+$('ar-native-alternative').addEventListener('click',()=>{selectMode('scene-viewer');say('Visualizador Android selecionado. Toque em Ver na minha mesa.');});
+$('ar-webxr-alternative').addEventListener('click',()=>{selectMode('webxr');say('Preparando a realidade aumentada no navegador.');});
 $('cancel-ar').addEventListener('click',()=>exitTo3D('Tentativa cancelada. A foto e as opções de 3D/AR continuam disponíveis.'));
 $('continue-3d').addEventListener('click',async()=>{if(await exitTo3D()&&!ready)loadModel();});
 $('try-native').addEventListener('click',()=>{if(router.locked)return;if(scaleMode==='plate')setScale('real');selectMode('scene-viewer');showRescue('Visualizador Android selecionado. Toque em Ver na minha mesa para abrir.');});
-$('try-webxr').addEventListener('click',()=>{if(router.locked)return;selectMode('webxr');showRescue('WebXR selecionado. Explore em 3D e depois toque em Ver na minha mesa.');});
+$('try-webxr').addEventListener('click',()=>{if(router.locked)return;selectMode('webxr');showRescue('Preparando a realidade aumentada no navegador. Toque em Ver na minha mesa quando estiver disponível.');});
 $('copy-browser-link').addEventListener('click',async()=>{const url=new URL('./',document.baseURI);if(product)url.hash=new URLSearchParams({product:product.id,scale:scaleMode==='free'?'free':'real'}).toString();const field=$('browser-link');field.value=url.href;field.hidden=false;try{await navigator.clipboard.writeText(url.href);$('copy-link-status').textContent='Link copiado. Cole no Chrome/Edge/Samsung Internet ou Safari.';}catch{field.focus();field.select();$('copy-link-status').textContent='Link selecionado. Copie e cole no navegador do aparelho.';}});
 $('rotate').addEventListener('click',()=>{if(!ready||arActive)return;pauseRotation();const orbit=viewer.getCameraOrbit();viewer.cameraOrbit=`${orbit.theta+Math.PI/2}rad ${orbit.phi}rad ${orbit.radius}m`;});
 $('spin').addEventListener('click',()=>{if(!ready||arActive)return;viewer.autoRotate=!viewer.autoRotate;$('spin').setAttribute('aria-pressed',String(viewer.autoRotate));});
@@ -220,7 +242,7 @@ function dispose(){
  ready=false;loading=false;arActive=false;nativePending=false;launchBusy=false;onLock(false);diagnostics.event('viewer-released',{modelCacheSize:0});
 }
 function selectProduct(p,event){
- if(router.locked)return false;const wasPlate=scaleMode==='plate';dispose();product=p;attempts=0;scaleMode='real';diagnostics.data.productId=p.id;diagnostics.data.scaleMode='real';diagnostics.data.observedMode=null;diagnostics.data.modeEvidence=null;diagnostics.data.firstRenderMs=null;diagnostics.data.tracking='not-measured';diagnostics.data.spatial=null;for(const id of ['diag-spatial','diag-anchor','diag-cadence'])$(id).textContent='Não medido';
+ if(router.locked)return false;const wasPlate=scaleMode==='plate';dispose();product=p;autoWebXRFailed=false;attempts=0;scaleMode='real';diagnostics.data.productId=p.id;diagnostics.data.scaleMode='real';diagnostics.data.observedMode=null;diagnostics.data.modeEvidence=null;diagnostics.data.firstRenderMs=null;diagnostics.data.tracking='not-measured';diagnostics.data.spatial=null;for(const id of ['diag-spatial','diag-anchor','diag-cadence'])$(id).textContent='Não medido';
  $('diag-load').textContent='Ainda não carregado';$('diag-mode').textContent='Nenhuma sessão iniciada';$('diag-tracking').textContent='Não medido';$('diagnostic-report').hidden=true;
  diagnostics.event('product-selected',{id:p.id});stage.classList.remove('viewer-ready');stage.setAttribute('aria-busy','false');$('viewer-controls').hidden=true;$('start-panel').hidden=false;progress.hidden=true;
  loadButton.hidden=p.status!=='ready';loadButton.disabled=false;loadButton.textContent='Explorar em 3D';$('download-label').textContent=p.status==='ready'?'Escolha como explorar':'Fotografia disponível. Modelo 3D pendente de digitalização.';
@@ -228,10 +250,11 @@ function selectProduct(p,event){
  if(wasPlate)$('ar-mode').value=platePreviousARMode;
  rescueMessage='';$('ar-rescue').hidden=true;sessionStartedAt=null;$('diag-placement').textContent='Não medido';
  updateScaleText();updateAR();
- if(p.status==='ready'){say('Fotografia disponível. Escolha Explorar em 3D ou Ver na minha mesa.');$('interaction-hint').textContent='3D sob demanda · AR nativa independente';}else{say('Veja a fotografia. A realidade aumentada ainda não está disponível para este produto.');$('interaction-hint').textContent='Fotografia ilustrativa · 3D ainda indisponível';$('scale-help').textContent='Dimensão planejada; modelo ainda não calibrado.';}
+ if(p.status==='ready'){say('Fotografia disponível. Escolha Explorar em 3D ou Ver na minha mesa.');$('interaction-hint').textContent='3D interativo · realidade aumentada automática';}else{say('Veja a fotografia. A realidade aumentada ainda não está disponível para este produto.');$('interaction-hint').textContent='Fotografia ilustrativa · 3D ainda indisponível';$('scale-help').textContent='Dimensão planejada; modelo ainda não calibrado.';}
+ prepareWebXR();
  return true;
 }
-function verifyCompatibility(){router.setAvailability('checking','probe-requested');const token=++probeSequence;capability=currentSignals();updateAR();return probeWebXR(capability).then(result=>{if(token!==probeSequence)return;capability=result;router.setAvailability(decision().mode==='scene-viewer'?'native-candidate':decision().mode,result.webxrEvidence);configureViewer();updateAR();});}
+function verifyCompatibility(){router.setAvailability('checking','probe-requested');const token=++probeSequence;capability=currentSignals();updateAR();return probeWebXR(capability).then(result=>{if(token!==probeSequence)return;capability=result;router.setAvailability(decision().mode==='scene-viewer'?'native-candidate':decision().mode,result.webxrEvidence);configureViewer();updateAR();prepareWebXR();if(ready)refreshAR(generation);});}
 $('recheck-ar').addEventListener('click',verifyCompatibility);verifyCompatibility();
 return {selectProduct,dispose,canLeave:()=>!router.locked,restoreSelection(scale='real',fallback=false){setScale(scale==='free'?'free':'real');if(fallback)showRescue('O visualizador retornou ao cardápio. A foto permanece disponível; explore em 3D ou tente outra rota.');}};
 }

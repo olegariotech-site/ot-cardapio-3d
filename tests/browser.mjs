@@ -12,7 +12,7 @@ async function open({ua='',quick=false,xr=false,gl=true,width=360,height=780}={}
 async function product(p,id='croissant'){await p.click(`[data-open-product=${id}]`);}
 async function load(p){await p.click('#load-model');await p.waitForFunction(()=>document.querySelector('#stage').classList.contains('viewer-ready'),null,{timeout:30000});}
 async function report(p){if(!await p.locator('#ar-mode').isVisible())await p.click('#diagnostics summary');await p.click('#copy-diagnostics');return JSON.parse(await p.locator('#diagnostic-report').inputValue());}
-async function fakeXR(p){await p.evaluate(async()=>{
+async function fakeXR(p,mode='webxr'){await p.evaluate(async()=>{
  const v=document.querySelector('model-viewer'),c=v.otSpatialController;Object.defineProperty(v,'canActivateAR',{configurable:true,get:()=>true});window.disconnects=0;const disconnect=c.disconnect.bind(c);c.disconnect=()=>{window.disconnects++;disconnect();};
  const {Object3D,Vector3}=await import('/node_modules/three/build/three.module.js');const {postSessionCleanup}=await import('/tests/fixtures/vendor-cleanup.mjs');
  v.activateAR=()=>new Promise((resolve,reject)=>{window.rejectXR=()=>reject(new DOMException('Denied','NotAllowedError'));window.grantXR=()=>{
@@ -21,11 +21,17 @@ async function fakeXR(p){await p.evaluate(async()=>{
   c.sessionOpened(session);if(!c.sessionEnded){c.connect(renderer);v.dispatchEvent(new CustomEvent('ar-status',{detail:{status:'session-started'}}));}
   window.placeXR=()=>{const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,.1,.7,-.5,1];c.track({emulatedPosition:false},0);renderer.initialHitSource={cancel(){}};c.place({getHitTestResults:()=>[{getPose:()=>({transform:{matrix}})}]});};resolve();
  };});
- });await p.selectOption('#ar-mode','webxr');
+ });await p.selectOption('#ar-mode',mode);
 }
 try{
 await test('Native cold start: no engine/model download, real anchor gesture, double click and retry after uncertainty',async()=>{
- const {context,p,requests}=await open({ua:android,xr:true});await product(p);assert.equal(await p.locator('model-viewer').count(),0);assert(!requests.some(u=>/\.glb|vendor\//.test(u)));await p.locator('#launch-native-ar').dblclick();assert.equal(await p.evaluate(()=>handoffs.length),1);await p.clock.fastForward(7000);assert.match(await p.locator('#ar-rescue-message').textContent(),/não foi confirmada/);assert.equal((await report(p)).router.state,'native-unconfirmed');await p.click('#launch-native-ar');assert.equal(await p.evaluate(()=>handoffs.length),2);assert((await p.evaluate(()=>handoffs)).every(x=>x.trusted));assert(await p.locator('#close-product').isEnabled());await context.close();return {handoffIntercepted:true,physicalAR:false};
+ const {context,p,requests}=await open({ua:android,xr:false});await product(p);assert.equal(await p.locator('model-viewer').count(),0);assert(!requests.some(u=>/\.glb|vendor\//.test(u)));await p.locator('#launch-native-ar').dblclick();assert.equal(await p.evaluate(()=>handoffs.length),1);await p.clock.fastForward(7000);assert.match(await p.locator('#ar-rescue-message').textContent(),/não foi confirmada/);assert.equal((await report(p)).router.state,'native-unconfirmed');await p.click('#launch-native-ar');assert.equal(await p.evaluate(()=>handoffs.length),2);assert((await p.evaluate(()=>handoffs)).every(x=>x.trusted));assert(await p.locator('#close-product').isEnabled());await context.close();return {handoffIntercepted:true,physicalAR:false};
+});
+await test('Automatic Android: prepares WebXR without Explore in 3D; rejection offers native alternative',async()=>{
+ const {context,p}=await open({ua:android,xr:true});await product(p);await p.waitForFunction(()=>document.querySelector('#stage').classList.contains('viewer-ready'),null,{timeout:30000});await report(p);await fakeXR(p,'auto');assert.equal(await p.locator('#ar-mode').inputValue(),'auto');assert(await p.locator('#launch-ar').isEnabled());await p.click('#launch-ar');await p.evaluate(()=>grantXR());await p.waitForFunction(()=>document.querySelector('.xr-panel').hidden===false);await p.evaluate(()=>placeXR());assert.equal((await report(p)).router.state,'xr-active');await p.evaluate(()=>session.end());await p.waitForFunction(()=>document.querySelector('.xr-panel').hidden);await p.click('#launch-ar');await p.evaluate(()=>rejectXR());await p.waitForFunction(()=>!document.querySelector('#launch-native-ar').hidden);assert(await p.locator('#launch-native-ar').isVisible());await p.click('#launch-native-ar');assert.equal((await p.evaluate(()=>handoffs)).length,1);await context.close();return {physicalAR:false,automaticPreparation:true};
+});
+await test('Automatic Android: 3D/WebGL failure leaves native available without diagnostic selection',async()=>{
+ const {context,p}=await open({ua:android,xr:true,gl:false});await product(p);await p.waitForFunction(()=>document.querySelector('#status').dataset.state==='error');assert(await p.locator('#poster').isVisible());assert(await p.locator('#launch-native-ar').isVisible());await p.click('#launch-native-ar');assert.equal((await p.evaluate(()=>handoffs)).length,1);await context.close();return {physicalAR:false};
 });
 await test('Native survives failed WebGL and aborted 3D; canonical URL never receives Blob',async()=>{
  const {context,p}=await open({ua:android,gl:false});await product(p);await p.click('#load-model');await p.waitForFunction(()=>document.querySelector('#status').dataset.state==='error');assert(await p.locator('#poster').isVisible());await p.click('#launch-native-ar');assert.equal((await p.evaluate(()=>handoffs[0])).href.includes('blob'),false);assert(await p.locator('#product-price').isVisible());await context.close();

@@ -4,8 +4,12 @@ import {platformSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from '.
 const android=platformSignals({userAgent:'Android Chrome/130 Safari/537.36',secure:true});
 const context={product:'croissant',route:'scene-viewer',scale:'real'};
 function clock(){let n=0,time=0;const jobs=new Map();return {schedule(fn,ms){const id=++n;jobs.set(id,{fn,time:time+ms});return id;},cancel(id){jobs.delete(id);},tick(ms){time+=ms;for(const [id,j] of [...jobs])if(j.time<=time){jobs.delete(id);j.fn();}},get count(){return jobs.size;}};}
-test('Native-first matrix: Chrome, Edge, Samsung, iPhone/iPad, desktop, embedded and no AR',()=>{
- for(const userAgent of ['Android Chrome/130 Safari/537.36','Android Chrome/130 EdgA/130','Android SamsungBrowser/28 Chrome/130'])for(const webxr of [true,false,null])assert.equal(chooseAR({...platformSignals({userAgent,secure:true}),webxr}).mode,'scene-viewer');
+test('Automatic matrix: confirmed WebXR first on Android; native fallback, iPhone/iPad, desktop, embedded and no AR',()=>{
+ for(const userAgent of ['Android Chrome/130 Safari/537.36','Android Chrome/130 EdgA/130','Android SamsungBrowser/28 Chrome/130'])for(const webxr of [true,false,null]){
+  const s={...platformSignals({userAgent,secure:true}),webxr,webxrEvidence:webxr===null?'probe-timeout':'probe-completed'};
+  assert.equal(chooseAR(s).mode,webxr===true?'webxr':'scene-viewer');assert.equal(chooseAR(s,'scene-viewer').mode,'scene-viewer');
+ }
+ assert.equal(chooseAR(android).mode,'checking');
  for(const s of [platformSignals({userAgent:'iPhone Version/18 Safari/605',secure:true,quickLook:true}),platformSignals({userAgent:'Version/18 Safari/605',platform:'MacIntel',maxTouchPoints:5,secure:true,quickLook:true})])assert.equal(chooseAR(s).mode,'quick-look');
  assert.equal(chooseAR({...android,embedded:true}).mode,'external-browser');assert.equal(chooseAR({...android,secure:false}).mode,'3d');assert.equal(chooseAR(platformSignals({secure:true})).mode,'3d');assert.equal(chooseAR({...android,webxr:true},'webxr').mode,'webxr');assert.equal(chooseAR({...android,webxr:true},'auto','plate').mode,'webxr');
 });
