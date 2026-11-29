@@ -1,0 +1,9 @@
+{
+  "name": "ot-gastro-lab-regression",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/router.test.mjs && node tests/assets.mjs && python3 tests/usdz.py && node tests/browser.mjs"
+  },
+  "devDependencies": {"playwright": "1.62.1", "three": "0.183.0"}
+}

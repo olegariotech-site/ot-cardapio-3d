@@ -18,8 +18,8 @@ export class SpatialSession {
   }
   sessionOpened(session){
     this.preparedSession=session;this.sessionEnded=false;
-    session.addEventListener('end',()=>{this.sessionEnded=true;if(this.preparedSession===session)this.preparedSession=null;this.element.dispatchEvent(new CustomEvent('ot-ar-ended'));},{once:true});
-    this.element.dispatchEvent(new CustomEvent('ot-ar-opened'));
+    session.addEventListener('end',()=>{if(this.preparedSession!==session)return;this.sessionEnded=true;this.preparedSession=null;this.element.dispatchEvent(new CustomEvent('ot-ar-ended',{detail:{session}}));},{once:true});
+    this.element.dispatchEvent(new CustomEvent('ot-ar-opened',{detail:{session}}));
   }
   endSession(){const session=this.preparedSession||this.renderer?.currentSession;if(!session?.end)return Promise.resolve(false);return Promise.resolve().then(()=>session.end()).then(()=>true);}
   emit(extra={}){

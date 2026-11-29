@@ -1,0 +1,15 @@
+--- model-viewer-ot-v033.js
++++ model-viewer-ot-v034.js
+@@ -88683,10 +88683,8 @@
+                 console.warn('Error while trying to present in AR with WebXR');
+                 console.error(error);
+                 await this[$renderer].arRenderer.stopPresenting();
+-                isWebXRBlocked = true;
+-                console.warn('Falling back to next ar-mode');
+-                await this[$selectARMode]();
+-                this.activateAR();
++                // OT: keep retries explicit; denial is not a permanent capability failure.
++                this.dispatchEvent(new CustomEvent('ar-status', { detail: { status: 'failed' } }));
+             }
+             finally {
+                 this[$selectARMode]();

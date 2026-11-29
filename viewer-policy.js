@@ -35,26 +35,10 @@ export function restoreCamera(viewer, camera=CAMERA) {
   viewer.jumpCameraToGoal();
 }
 
-export function observeNativeLaunch(action,onAnchor) {
-  // Model Viewer 4.4 clicks a detached anchor for Scene Viewer, so DOM event
-  // listeners cannot observe that handoff. Scope this passive observer to one
-  // launch, preserve the original click synchronously, and always restore it.
-  const prototype=HTMLAnchorElement.prototype,original=prototype.click;
-  function click(...args){
-    if(this.href.startsWith('intent://arvr.google.com/scene-viewer/')||this.relList.contains('ar')){
-      try{onAnchor(this);}catch{/* Diagnostics must not block the native handoff. */}
-    }
-    return Reflect.apply(original,this,args);
-  }
-  prototype.click=click;
-  const restore=()=>{if(prototype.click===click)prototype.click=original;};
-  try{return Promise.resolve(action()).finally(restore);}catch(error){restore();return Promise.reject(error);}
-}
-
 export function localDiagnostics() {
   const ua=navigator.userAgent;
-  const browser=/EdgA\//.test(ua)?'Edge Android':/Edg\//.test(ua)?'Edge':/CriOS\//.test(ua)?'Chrome iOS':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Outro navegador';
-  const data={version:'0.3.3',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
+  const browser=/SamsungBrowser\//.test(ua)?'Samsung Internet':/EdgA\//.test(ua)?'Edge Android':/Edg\//.test(ua)?'Edge':/CriOS\//.test(ua)?'Chrome iOS':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Outro navegador';
+  const data={version:'0.3.4',productId:null,scaleMode:'real',userAgent:ua,browser,devicePixelRatio:window.devicePixelRatio,viewport:{width:innerWidth,height:innerHeight},hardwareConcurrency:navigator.hardwareConcurrency??null,deviceMemoryGiB:navigator.deviceMemory??null,requestedMode:'auto',observedMode:null,modeEvidence:null,firstRenderMs:null,tracking:'not-measured',renderScale:null,events:[],physicalValidation:'pending'};
   const $=id=>document.getElementById(id);
   $('diag-browser').textContent=browser;
   $('diag-render').textContent=`DPR ${window.devicePixelRatio}; FPS físico não medido`;
