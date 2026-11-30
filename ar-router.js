@@ -1,6 +1,7 @@
 // Session orchestration only. Native handoff is never proof of AR success.
 export class ARRouter {
-  constructor({onChange=()=>{},schedule=setTimeout,cancel=clearTimeout}={}) {
+  // Browser timers require the Window receiver. Do not store bare native functions as methods.
+  constructor({onChange=()=>{},schedule=(fn,ms)=>globalThis.setTimeout(fn,ms),cancel=id=>globalThis.clearTimeout(id)}={}) {
     this.onChange=onChange;this.schedule=schedule;this.cancelTimer=cancel;
     this.availability={state:'checking',evidence:'not-probed'};this.sequence=0;this.state='available';this.attempt=null;this.timers=new Set();
   }

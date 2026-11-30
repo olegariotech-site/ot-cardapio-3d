@@ -1,10 +1,10 @@
-import {ARRouter} from './ar-router.js?v=0.3.5';
-import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.5';
-import {arWatchdog} from './ar-watchdog.js?v=0.3.5';
-import {plateScale} from './ar-spatial.js?v=0.3.5';
-import {installSpatialUI} from './spatial-ui.js?v=0.3.5';
-import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.3.5';
-import {assetPath} from './asset-policy.js?v=0.3.5';
+import {ARRouter} from './ar-router.js?v=0.3.6';
+import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.6';
+import {arWatchdog} from './ar-watchdog.js?v=0.3.6';
+import {plateScale} from './ar-spatial.js?v=0.3.6';
+import {installSpatialUI} from './spatial-ui.js?v=0.3.6';
+import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.3.6';
+import {assetPath} from './asset-policy.js?v=0.3.6';
 export function createExperience(onLock=()=>{}){
 const $=id=>document.getElementById(id);
 const stage=$('stage'),loadButton=$('load-model'),arButton=$('launch-ar'),status=$('status'),progress=$('download-progress');
@@ -181,10 +181,18 @@ function launchAR(event){
  event?.preventDefault();const choice=decision();
  if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR||xrRequestPending||spatial?.renderer||router.locked){prepareWebXR();showRescue('A experiência ainda está sendo preparada. Tente novamente quando o botão estiver disponível.');return;}
  const token=router.begin({product:product.id,route:'webxr',scale:scaleMode});if(token===null)return;
- xrToken=token;watchdogToken=token;watchdog.stop();spatial.configure(scaleMode,scaleFactor());pauseRotation();rescueMessage='';$('ar-rescue').hidden=true;router.opening(token);xrRequestPending=true;
- // The SDK is WebXR-only. No global anchor prototype observer is needed.
- let request;try{request=viewer.activateAR();}catch(error){request=Promise.reject(error);}
- Promise.resolve(request).catch(error=>{if(router.isCurrent(token))router.failure(token,error.name||'session-request-failed');}).finally(()=>{xrRequestPending=false;updateAR();});
+ xrToken=token;watchdogToken=token;
+ // Keep setup and invocation within the trusted click; report synchronous failures too.
+ let request;
+ try{
+  watchdog.stop();spatial.configure(scaleMode,scaleFactor());pauseRotation();rescueMessage='';$('ar-rescue').hidden=true;router.opening(token);xrRequestPending=true;
+  diagnostics.event('webxr-activate-called',{token});
+  request=viewer.activateAR();
+ }catch(error){
+  xrRequestPending=false;diagnostics.event('webxr-activation-error',{token,name:error?.name||'Error',message:String(error?.message||'').slice(0,200)});
+  if(router.isCurrent(token))router.failure(token,error?.name||'session-request-failed');return;
+ }
+ Promise.resolve(request).then(()=>diagnostics.event('webxr-activate-settled',{token})).catch(error=>{diagnostics.event('webxr-activation-error',{token,name:error?.name||'Error',message:String(error?.message||'').slice(0,200)});if(router.isCurrent(token))router.failure(token,error?.name||'session-request-failed');}).finally(()=>{xrRequestPending=false;updateAR();});
 }
 arButton.addEventListener('click',launchAR);
 $('launch-native-ar').addEventListener('click',event=>{
