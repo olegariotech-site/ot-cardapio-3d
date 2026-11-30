@@ -4,8 +4,8 @@ const server=http.createServer(async(req,res)=>{try{let file=path.resolve(root,'
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--enable-unsafe-swiftshader']}),results=[];
 async function test(name,fn){if(process.env.TEST_FILTER&&!name.includes(process.env.TEST_FILTER))return;try{const detail=await fn();results.push({name,status:'pass',...detail});console.log('PASS',name);}catch(e){results.push({name,status:'fail',error:String(e)});console.log('FAIL',name,e.stack);}}
 const android='Mozilla/5.0 (Linux; Android 13; SM-G990B) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36';
-async function open({ua='',quick=false,xr=false,gl=true,width=360,height=780}={}){
- const context=await browser.newContext({viewport:{width,height},...(ua?{userAgent:ua}:{}),isMobile:true,hasTouch:true});const p=await context.newPage(),requests=[];p.on('request',r=>requests.push(r.url()));await p.clock.install();
+async function open({ua='',quick=false,xr=false,gl=true,width=360,height=780,realClock=false}={}){
+ const context=await browser.newContext({viewport:{width,height},...(ua?{userAgent:ua}:{}),isMobile:true,hasTouch:true});const p=await context.newPage(),requests=[];p.on('request',r=>requests.push(r.url()));if(!realClock)await p.clock.install();
  await p.addInitScript(({quick,xr,gl})=>{Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>xr}});if(quick){const s=DOMTokenList.prototype.supports;DOMTokenList.prototype.supports=function(v){return v==='ar'||s.call(this,v);};}if(!gl){const g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(v,...args){return v==='webgl2'?null:g.call(this,v,...args);};}window.handoffs=[];window.csp=[];document.addEventListener('securitypolicyviolation',e=>window.csp.push(e.effectiveDirective));document.addEventListener('click',e=>{const a=e.target.closest('a');if(!e.defaultPrevented&&a&&(a.href.startsWith('intent:')||a.relList.contains('ar'))){window.handoffs.push({href:a.href,rel:a.rel,children:[...a.children].map(n=>n.tagName),trusted:e.isTrusted});e.preventDefault();}});},{quick,xr,gl});
  await p.goto(base);await p.waitForFunction(()=>!document.querySelector('[data-open-product=croissant]').disabled);return {context,p,requests};
 }
@@ -24,6 +24,18 @@ async function fakeXR(p,mode='webxr'){await p.evaluate(async()=>{
  });await p.selectOption('#ar-mode',mode);
 }
 try{
+await test('Real browser timers: WebXR activation reached; ten-second timeout and cancellation without fake clock',async()=>{
+ const {context,p}=await open({ua:android,xr:true,realClock:true});const errors=[];p.on('pageerror',e=>errors.push(e.message));try{
+  await product(p,'hamburguer');await p.waitForFunction(()=>document.querySelector('#stage').classList.contains('viewer-ready'),null,{timeout:30000});await report(p);await fakeXR(p,'auto');
+  await p.click('#launch-ar');await p.waitForFunction(()=>typeof window.grantXR==='function');assert.equal((await report(p)).router.state,'opening');assert((await report(p)).events.some(e=>e.type==='webxr-activate-called'));
+  await p.waitForFunction(()=>document.querySelector('#ar-rescue-message').textContent.includes('permissão ainda está pendente'),null,{timeout:15000});assert.equal((await report(p)).router.state,'recoverable');
+  await p.click('#cancel-ar');await p.evaluate(()=>grantXR());await p.waitForFunction(()=>window.ended===1);assert.equal((await report(p)).router.state,'cancelled');assert.deepEqual(errors,[]);
+  await p.click('#launch-ar');await p.evaluate(()=>grantXR());await p.waitForFunction(()=>!document.querySelector('.xr-panel').hidden);await p.evaluate(()=>placeXR());assert.equal((await report(p)).router.state,'xr-active');await p.evaluate(()=>session.end());await p.waitForFunction(()=>document.querySelector('.xr-panel').hidden);assert.deepEqual(errors,[]);
+ }finally{await context.close();}return {realBrowserTimers:true,XRSessionSimulated:true};
+});
+await test('Real browser timers: native handoff uncertainty and repeat without fake clock',async()=>{
+ const {context,p}=await open({ua:android,xr:false,realClock:true});const errors=[];p.on('pageerror',e=>errors.push(e.message));try{await product(p);await p.click('#launch-native-ar');assert.equal(await p.evaluate(()=>handoffs.length),1);await p.waitForFunction(()=>document.querySelector('#ar-rescue-message').textContent.includes('não foi confirmada'),null,{timeout:10000});assert.equal((await report(p)).router.state,'native-unconfirmed');await p.click('#launch-native-ar');assert.equal(await p.evaluate(()=>handoffs.length),2);assert.deepEqual(errors,[]);}finally{await context.close();}return {realBrowserTimers:true,physicalAR:false};
+});
 await test('Native cold start: no engine/model download, real anchor gesture, double click and retry after uncertainty',async()=>{
  const {context,p,requests}=await open({ua:android,xr:false});await product(p);assert.equal(await p.locator('model-viewer').count(),0);assert(!requests.some(u=>/\.glb|vendor\//.test(u)));await p.locator('#launch-native-ar').dblclick();assert.equal(await p.evaluate(()=>handoffs.length),1);await p.clock.fastForward(7000);assert.match(await p.locator('#ar-rescue-message').textContent(),/não foi confirmada/);assert.equal((await report(p)).router.state,'native-unconfirmed');await p.click('#launch-native-ar');assert.equal(await p.evaluate(()=>handoffs.length),2);assert((await p.evaluate(()=>handoffs)).every(x=>x.trusted));assert(await p.locator('#close-product').isEnabled());await context.close();return {handoffIntercepted:true,physicalAR:false};
 });
