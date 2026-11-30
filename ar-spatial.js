@@ -25,6 +25,17 @@ export class SpatialSession {
   emit(extra={}){
     this.element.dispatchEvent(new CustomEvent('ot-ar-spatial',{detail:{state:this.state,locked:this.locked,anchor:this.anchorState,gestures:this.gestureSupport||'pending',mode:this.mode,factor:this.factor,tracking:this.poseOK?'pose-available':'pose-unavailable',...extra}}));
   }
+  // Milestones are local and emitted once per search, never every XR frame.
+  startSearchMetrics(){
+    this.searchCycle=(this.searchCycle||0)+1;
+    this.searchMetrics={started:performance.now(),seen:new Set(),frames:0,candidates:0,rejected:0};
+    this.milestone('search-started');
+  }
+  milestone(stage){
+    const m=this.searchMetrics;if(!m||m.seen.has(stage))return;
+    m.seen.add(stage);
+    this.element.dispatchEvent(new CustomEvent('ot-ar-milestone',{detail:{stage,cycle:this.searchCycle,searchElapsedMs:Math.round(performance.now()-m.started),frames:m.frames,candidates:m.candidates,rejected:m.rejected}}));
+  }
   connect(renderer){
     if(this.sessionEnded){renderer.postSessionCleanup?.();return;}
     this.renderer=renderer;this.scene=renderer.presentedScene;this.epoch++;this.anchor=null;this.pendingAnchor=false;this.pendingLock=false;this.repositionNotice=false;this.samples=[];this.placed=false;this.locked=true;this.poseOK=false;this.recoveryFrames=0;this.lastTime=null;this.fpsFrames=0;this.fpsTime=null;this.lastPoseTime=null;this.searchStarted=null;this.searchNotice=false;this.anchorConfirmed=false;this.anchorWaitStarted=null;
@@ -32,6 +43,7 @@ export class SpatialSession {
     this.gestureSupport=renderer.transientHitTestSource?'available':'pending';
     if(!this.active){this.state='unsupported-interaction';this.emit();return;}
     this.state='searching';this.anchorState='not-requested';this.scene.visible=false;
+    this.searchCycle=0;this.startSearchMetrics();
     this.scene.canScale=false;this.renderer.goalScale=this.factor;this.scene.scenePivot.scale.setScalar(this.factor);
     this.refSpace=renderer.threeRenderer.xr.getReferenceSpace();
     this.onReset=()=>{this.invalidateAnchor();this.beginPlacement('reference-space-reset');};
@@ -62,6 +74,7 @@ export class SpatialSession {
     if(this.lastPoseTime!==null&&time-this.lastPoseTime>750&&this.placed)this.loseTracking('frame-gap');
     this.lastPoseTime=time;
     if(!valid){this.loseTracking(pose?'emulated-position':'viewer-pose-unavailable');return;}
+    if(!this.placed)this.milestone('first-valid-viewer-pose');
     if(!this.poseOK){this.poseOK=true;this.recoveryFrames=0;this.samples=[];if(!this.placed&&this.state==='lost')this.state='searching';this.emit({recovery:true});}
   }
   loseTracking(reason){
@@ -76,16 +89,21 @@ export class SpatialSession {
     if(this.searchStarted===null)this.searchStarted=time;
     if(!this.searchNotice&&time-this.searchStarted>=5000){this.searchNotice=true;this.emit({placementDelayed:true,reason:'no-valid-horizontal-hit-yet'});}
     if(!source)return;
+    this.milestone('hit-source-ready');
+    if(this.searchMetrics)this.searchMetrics.frames++;
     let hit,sample;
     try{
       for(const candidate of frame.getHitTestResults(source)){
+        if(this.searchMetrics)this.searchMetrics.candidates++;
+        this.milestone('first-hit-candidate');
         const pose=candidate.getPose(this.refSpace),m=pose?.transform?.matrix;
         // Use the same upward-facing threshold as Model Viewer; reject invalid poses.
-        if(!m||pose.emulatedPosition||!(m[5]>.75)||![m[12],m[13],m[14]].every(Number.isFinite))continue;
+        if(!m||pose.emulatedPosition||!(m[5]>.75)||![m[12],m[13],m[14]].every(Number.isFinite)){if(this.searchMetrics)this.searchMetrics.rejected++;continue;}
         hit=candidate;sample={x:m[12],y:m[13],z:m[14],time};break;
       }
     }catch(error){this.sourceError(error);return;}
     if(!hit)return;
+    this.milestone('first-valid-horizontal-hit');
     // Show on the first valid hit. Stabilization follows initial placement.
     // Use actual X, Y AND Z, never the initial 1 m preview.
     r.goalPosition.set(sample.x,sample.y,sample.z);this.scene.scenePivot.position.copy(r.goalPosition);
@@ -93,6 +111,7 @@ export class SpatialSession {
     r.placementComplete=true;this.clearGestures();this.scene.setShadowIntensity?.(.8);
     try{source.cancel();}catch{/* Source may already be cancelled. */}r.initialHitSource=null;this.placed=true;this.locked=true;this.scene.visible=true;
     this.state='locked';this.anchorState='pending';
+    this.milestone('scene-visible');
     this.requestAnchor(frame,hit);r.dispatchEvent({type:'status',status:'object-placed'});this.emit({placement:'first-valid-horizontal-hit',digitalScale:this.factor});
   }
   requestAnchor(frame,hit=null){
@@ -175,7 +194,7 @@ export class SpatialSession {
   async beginPlacement(reason='user-reposition'){
     if(!this.active)return false;
     const r=this.renderer;this.invalidateAnchor();this.pendingLock=false;this.repositionNotice=false;this.clearGestures();this.placed=false;this.samples=[];this.searchStarted=null;this.searchNotice=false;this.locked=true;this.scene.canScale=false;this.scene.visible=false;this.anchorState='not-requested';this.state='searching';
-    r.initialHitSource?.cancel();r.initialHitSource=null;const token=this.epoch;this.emit({reason});
+    r.initialHitSource?.cancel();r.initialHitSource=null;const token=this.epoch;this.startSearchMetrics();this.emit({reason});
     try{
       const space=await r.currentSession.requestReferenceSpace('viewer');
       if(token!==this.epoch||r!==this.renderer)return false;

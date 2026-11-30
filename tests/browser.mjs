@@ -19,6 +19,7 @@ async function fakeXR(p,mode='webxr'){await p.evaluate(async()=>{
   const session=new EventTarget(),ref=new EventTarget(),scene={visible:true,scenePivot:new Object3D(),setShadowOffset(){},setShadowIntensity(){}},renderer={xrMode:'screen-space',currentSession:session,presentedScene:scene,renderer:{height:0},otSpatial:c,goalPosition:new Vector3(),goalYaw:0,placementBox:{offsetHeight:0,show:false,dispose(){}},threeRenderer:{xr:{getReferenceSpace:()=>ref}},dispatchEvent(e){v.dispatchEvent(new CustomEvent('ar-status',{detail:{status:e.status}}));}};
   session.enabledFeatures=[];session.requestReferenceSpace=async()=>ref;session.requestHitTestSource=async()=>({cancel(){}});session.end=async()=>{window.ended=(window.ended||0)+1;session.dispatchEvent(new Event('end'));renderer.presentedScene=null;postSessionCleanup.call(renderer);};window.session=session;const exit=v.shadowRoot.querySelector('.slot.exit-webxr-ar-button');renderer.exitWebXRButtonContainer=exit;renderer.onExitWebXRButtonContainerClick=()=>session.end();exit.classList.add('enabled');exit.addEventListener('click',renderer.onExitWebXRButtonContainerClick);
   c.sessionOpened(session);if(!c.sessionEnded){c.connect(renderer);v.dispatchEvent(new CustomEvent('ar-status',{detail:{status:'session-started'}}));}
+  window.scanXR=()=>{const invalid=[1,0,0,0,0,0,1,0,0,-1,0,0,.1,.7,-.5,1];c.track({emulatedPosition:false},0);renderer.initialHitSource={cancel(){}};c.place({getHitTestResults:()=>[]});c.place({getHitTestResults:()=>[{getPose:()=>({transform:{matrix:invalid}})}]});};
   window.placeXR=()=>{const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,.1,.7,-.5,1];c.track({emulatedPosition:false},0);renderer.initialHitSource={cancel(){}};c.place({getHitTestResults:()=>[{getPose:()=>({transform:{matrix}})}]});};resolve();
  };});
  });await p.selectOption('#ar-mode',mode);
@@ -58,6 +59,20 @@ await test('Apple contract and embedded guidance: iPhone/iPad single child, copy
 });
 await test('WebXR: denied, pending, cancelled and late permission grants never revive a cancelled attempt',async()=>{
  const {context,p}=await open({xr:true});await product(p);await load(p);await report(p);await fakeXR(p);await p.click('#launch-ar');await p.evaluate(()=>rejectXR());await p.waitForFunction(()=>document.querySelector('#ar-rescue').hidden===false);assert.equal((await report(p)).router.state,'recoverable');await p.click('#launch-ar');await p.clock.fastForward(11000);assert.match(await p.locator('#ar-rescue-message').textContent(),/permissão/);await p.click('#cancel-ar');await p.evaluate(()=>grantXR());await p.waitForFunction(()=>window.ended===1);assert.equal((await report(p)).router.state,'cancelled');assert(await p.locator('#close-product').isEnabled());await context.close();return {XRSessionSimulated:true};
+});
+await test('Placement milestones: reject unsuitable hits, show on first valid hit, keep anchor logic and reset per session',async()=>{
+ const {context,p}=await open({ua:android,xr:true,realClock:true});try{
+  await product(p);await p.waitForFunction(()=>document.querySelector('#stage').classList.contains('viewer-ready'),null,{timeout:30000});await report(p);await fakeXR(p,'auto');
+  for(let i=0;i<2;i++){
+   await p.click('#launch-ar');await p.evaluate(()=>grantXR());await p.waitForFunction(()=>!document.querySelector('.xr-panel').hidden);
+   await p.evaluate(()=>scanXR());assert.equal(await p.locator('model-viewer').evaluate(v=>v.otSpatialController.scene.visible),false);
+   await p.evaluate(()=>placeXR());assert.equal(await p.locator('model-viewer').evaluate(v=>v.otSpatialController.scene.visible),true);
+   const t=(await report(p)).placementTiming,ms=t.searches[0].milestones;
+   assert.deepEqual(ms.map(x=>x.stage),['search-started','first-valid-viewer-pose','hit-source-ready','first-hit-candidate','first-valid-horizontal-hit','scene-visible']);
+   assert.equal(ms.at(-1).rejected,1);assert.equal(ms.at(-1).candidates,2);assert(t.clickToSessionMs>=0&&t.clickToSceneVisibleMs>=t.clickToSessionMs);assert.equal(t.searches.length,1);
+   await p.evaluate(()=>session.end());await p.waitForFunction(()=>document.querySelector('.xr-panel').hidden);
+  }
+ }finally{await context.close();}return {XRSessionSimulated:true,realBrowserTimers:true,firstValidHitPolicyPreserved:true};
 });
 await test('Spatial integration: three sessions, actual hit placement/gesture lock/reposition and vendor cleanup exactly once',async()=>{
  const {context,p}=await open({xr:true});await product(p);await load(p);await report(p);await fakeXR(p);
