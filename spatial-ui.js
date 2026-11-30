@@ -1,4 +1,4 @@
-import {SpatialSession} from './ar-spatial.js?v=0.3.4';
+import {SpatialSession} from './ar-spatial.js?v=0.4.0-alpha.1';
 export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,onExit,onNative,nativeAvailable=()=>false}){
  const controller=new SpatialSession(viewer,{mode,factor});viewer.otSpatialController=controller;
  const panel=document.createElement('section');panel.className='xr-panel';panel.hidden=true;panel.setAttribute('aria-label','Controles espaciais da realidade aumentada');const header=document.createElement('div');header.className='xr-header';header.setAttribute('role','status');header.textContent='Preparando · '+Math.round(product.physical.widthM*100)+' cm';panel.append(header);const body=document.createElement('div');body.className='xr-body';body.append(hint);panel.append(body);
@@ -28,7 +28,7 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,on
   range.value=String(detail.factor);output.textContent=`${Math.round(product.physical.widthM*detail.factor*1000)/10} cm de largura · ${Math.round(detail.factor*100)}%`;
   const prefix=detail.mode==='real'?'':detail.mode==='plate'?'Ajuste ao prato: escala ilustrativa. ':'Exploração livre: escala ilustrativa. ';
   const messages={
-   searching:detail.placementDelayed?'Ainda procurando. Aponte ao lado do prato, evite reflexos ou saia para tentar outra rota.':'Aponte para a mesa com textura e mova devagar. Evite reflexos.',
+   searching:detail.placementDelayed?'Afaste um pouco o celular e enquadre a mesa ao redor do prato. Mova devagar para os lados.':'Enquadre a mesa ao redor do prato e mova o celular devagar.',
    locked:detail.anchor==='tracked'?'Alimento posicionado. Gestos bloqueados para manter a posição.':detail.anchor==='unavailable'?'Alimento posicionado. O rastreamento auxiliar não está disponível; use Reposicionar se necessário.':'Alimento posicionado. Aguarde a estabilização ou use Reposicionar.',
    moving:'Gestos liberados. Arraste para mover ou gire; depois toque em Fixar posição.',
    lost:'Posição ocultada por perda de rastreamento. Pare e aponte para uma área iluminada e com textura. Sem âncora, use Reposicionar.',
@@ -40,7 +40,7 @@ export function installSpatialUI(viewer,product,{mode,factor,hint,diagnostics,on
   if(messages[detail.state])hint.textContent=prefix+messages[detail.state]+(detail.recovered?' Rastreamento recuperado: confira a posição antes de medir.':'');
  }
  viewer.addEventListener('ot-ar-spatial',event=>update(event.detail));
- viewer.addEventListener('ot-ar-opened',()=>{viewer.dataset.otSession='open';panel.hidden=false;hint.textContent='Procure uma mesa iluminada. Use Sair da AR se precisar.';lock.disabled=true;reposition.disabled=true;range.disabled=true;reset.disabled=true;});
+ viewer.addEventListener('ot-ar-opened',()=>{viewer.dataset.otSession='open';panel.hidden=false;hint.textContent='Enquadre a mesa e as bordas do prato. Mova o celular devagar.';lock.disabled=true;reposition.disabled=true;range.disabled=true;reset.disabled=true;});
  viewer.addEventListener('ot-ar-ended',()=>{delete viewer.dataset.otSession;panel.hidden=true;});
  viewer.addEventListener('ar-status',event=>{panel.hidden=!controller.active||!['session-started','object-placed'].includes(event.detail.status);});
  return controller;

@@ -1,15 +1,15 @@
-import {ARRouter} from './ar-router.js?v=0.3.6';
-import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.3.6';
-import {arWatchdog} from './ar-watchdog.js?v=0.3.6';
-import {plateScale} from './ar-spatial.js?v=0.3.6';
-import {installSpatialUI} from './spatial-ui.js?v=0.3.6';
-import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.3.6';
-import {assetPath} from './asset-policy.js?v=0.3.6';
+import {ARRouter} from './ar-router.js?v=0.4.0-alpha.1';
+import {currentSignals,probeWebXR,chooseAR,sceneViewerURL,quickLookURL} from './ar-compatibility.js?v=0.4.0-alpha.1';
+import {arWatchdog} from './ar-watchdog.js?v=0.4.0-alpha.1';
+import {plateScale} from './ar-spatial.js?v=0.4.0-alpha.1';
+import {installSpatialUI} from './spatial-ui.js?v=0.4.0-alpha.1';
+import {CAMERA,cameraFor,A11Y_PT,applyARMode,restoreCamera,localDiagnostics} from './viewer-policy.js?v=0.4.0-alpha.1';
+import {assetPath} from './asset-policy.js?v=0.4.0-alpha.1';
 export function createExperience(onLock=()=>{}){
 const $=id=>document.getElementById(id);
 const stage=$('stage'),loadButton=$('load-model'),arButton=$('launch-ar'),status=$('status'),progress=$('download-progress');
 const diagnostics=localDiagnostics();
-let scaleMode='real',spatial,platePreviousARMode='auto',capability=currentSignals(),modelBlobURL,sessionStartedAt=null,rescueMessage='',permissionNotice;
+let scaleMode='real',spatial,platePreviousARMode='auto',capability=currentSignals(),modelBlobURL,sessionStartedAt=null,launchStartedAt=null,rescueMessage='',permissionNotice;
 diagnostics.data.compatibility={...capability};
 let autoWebXRFailed=false;
 const decision=()=>{
@@ -84,7 +84,7 @@ async function exitTo3D(message='Você voltou à foto. Explore em 3D ou tente ou
  else router.cancel('return-to-product');
  restoreView();showRescue(message);say(message);return true;
 }
-const watchdog=arWatchdog({onSlow(){if(!router.isCurrent(watchdogToken))return;diagnostics.event('ar-placement-over-5s');spatial?.emit({placementDelayed:true});showRescue('Ainda procurando a mesa. Evite reflexos ou volte ao produto para tentar outra rota.');},onTimeout(){if(router.isCurrent(watchdogToken))exitTo3D('Sem posição confiável em 15 segundos. Explore em 3D ou tente outra rota.');}});
+const watchdog=arWatchdog({onSlow(){if(!router.isCurrent(watchdogToken))return;diagnostics.event('ar-placement-over-5s');spatial?.emit({placementDelayed:true});showRescue('Ainda procurando a mesa. Enquadre também a área ao redor do prato, afaste um pouco o celular e mova devagar. Evite reflexos.');},onTimeout(){if(router.isCurrent(watchdogToken))exitTo3D('Sem posição confiável em 15 segundos. Explore em 3D ou tente outra rota.');}});
 function refreshAR(current,remaining=16){
   if(current!==generation||!ready)return;updateAR();
   if(decision().mode!=='webxr'||!arButton.disabled||arActive||nativePending||router.pending||xrRequestPending||spatial?.renderer)return;
@@ -126,7 +126,9 @@ function attachAR(v,current){
  v.addEventListener('ot-ar-opened',e=>{
   const session=e.detail?.session||v.otSpatialController.preparedSession;
   if(current!==generation||!router.granted(xrToken)){session?.end().catch(()=>{});return;}
-  xrSession=session;sessionStartedAt=performance.now();watchdogToken=xrToken;pauseRotation();watchdog.start();diagnostics.observed('webxr','xr-session-granted');updateAR();
+  xrSession=session;sessionStartedAt=performance.now();
+  if(diagnostics.data.placementTiming?.token===xrToken)diagnostics.data.placementTiming.clickToSessionMs=Math.round(sessionStartedAt-launchStartedAt);
+  watchdogToken=xrToken;pauseRotation();watchdog.start();diagnostics.observed('webxr','xr-session-granted');updateAR();
  });
  v.addEventListener('ot-ar-ended',e=>{
   if(current!==generation||e.detail?.session&&e.detail.session!==xrSession)return;
@@ -134,8 +136,22 @@ function attachAR(v,current){
  });
  v.addEventListener('ar-status',e=>{
   if(current!==generation)return;const value=e.detail.status;diagnostics.event('ar-status',{status:value});
-  if(value==='object-placed'&&router.state==='xr-active'){watchdog.visible();diagnostics.data.firstPlacementHitMs=Math.round(performance.now()-sessionStartedAt);$('diag-placement').textContent=diagnostics.data.firstPlacementHitMs+' ms até o hit (não mede deriva)';say('Alimento posicionado. Confira a referência física com uma régua.');}
+  if(value==='object-placed'&&router.state==='xr-active'){watchdog.visible();
+   if(diagnostics.data.firstPlacementHitMs===null)diagnostics.data.firstPlacementHitMs=Math.round(performance.now()-sessionStartedAt);
+   $('diag-placement').textContent=diagnostics.data.firstPlacementHitMs+' ms sessão → hit (não mede deriva ou primeiro pixel físico)';
+   say('Alimento posicionado. Confira a referência física com uma régua.');}
   else if(value==='failed'&&router.isCurrent(xrToken)&&!xrSession)router.failure(xrToken,'session-request-failed');
+ });
+ v.addEventListener('ot-ar-milestone',e=>{
+  if(current!==generation||router.state!=='xr-active'||!router.isCurrent(xrToken))return;
+  const timing=diagnostics.data.placementTiming;if(!timing||timing.token!==xrToken)return;
+  const detail={...e.detail,sessionElapsedMs:Math.round(performance.now()-sessionStartedAt),clickElapsedMs:Math.round(performance.now()-launchStartedAt)};
+  diagnostics.event('xr-placement-milestone',detail);
+  // Bound the local report; the initial search is always retained.
+  let search=timing.searches.find(s=>s.cycle===detail.cycle);
+  if(!search&&timing.searches.length<20){search={cycle:detail.cycle,milestones:[]};timing.searches.push(search);}
+  if(search)search.milestones.push(detail);
+  if(detail.stage==='scene-visible'&&detail.cycle===1)timing.clickToSceneVisibleMs=detail.clickElapsedMs;
  });
  v.addEventListener('ot-ar-spatial',e=>{if(current!==generation||router.state!=='xr-active')return;if(['lost','anchor-lost','hit-test-unavailable','searching'].includes(e.detail.state))watchdog.start();else if(spatial.placed&&spatial.scene?.visible&&['locked','moving'].includes(e.detail.state))watchdog.visible();});
  v.addEventListener('ar-tracking',e=>{if(current===generation)diagnostics.setTracking(e.detail.status);});
@@ -181,7 +197,10 @@ function launchAR(event){
  event?.preventDefault();const choice=decision();
  if(choice.mode!=='webxr'||!ready||!viewer?.canActivateAR||xrRequestPending||spatial?.renderer||router.locked){prepareWebXR();showRescue('A experiência ainda está sendo preparada. Tente novamente quando o botão estiver disponível.');return;}
  const token=router.begin({product:product.id,route:'webxr',scale:scaleMode});if(token===null)return;
- xrToken=token;watchdogToken=token;
+ xrToken=token;watchdogToken=token;launchStartedAt=performance.now();
+ diagnostics.data.firstPlacementHitMs=null;
+ diagnostics.data.placementTiming={token,productId:product.id,clickToSessionMs:null,clickToSceneVisibleMs:null,searches:[]};
+ $('diag-placement').textContent='Aguardando superfície';
  // Keep setup and invocation within the trusted click; report synchronous failures too.
  let request;
  try{
@@ -256,7 +275,7 @@ function selectProduct(p,event){
  loadButton.hidden=p.status!=='ready';loadButton.disabled=false;loadButton.textContent='Explorar em 3D';$('download-label').textContent=p.status==='ready'?'Escolha como explorar':'Fotografia disponível. Modelo 3D pendente de digitalização.';
  for(const option of $('ar-mode').options)option.disabled=false;
  if(wasPlate)$('ar-mode').value=platePreviousARMode;
- rescueMessage='';$('ar-rescue').hidden=true;sessionStartedAt=null;$('diag-placement').textContent='Não medido';
+ rescueMessage='';$('ar-rescue').hidden=true;sessionStartedAt=null;launchStartedAt=null;diagnostics.data.firstPlacementHitMs=null;diagnostics.data.placementTiming=null;$('diag-placement').textContent='Não medido';
  updateScaleText();updateAR();
  if(p.status==='ready'){say('Fotografia disponível. Escolha Explorar em 3D ou Ver na minha mesa.');$('interaction-hint').textContent='3D interativo · realidade aumentada automática';}else{say('Veja a fotografia. A realidade aumentada ainda não está disponível para este produto.');$('interaction-hint').textContent='Fotografia ilustrativa · 3D ainda indisponível';$('scale-help').textContent='Dimensão planejada; modelo ainda não calibrado.';}
  prepareWebXR();
